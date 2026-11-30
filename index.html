@@ -124,6 +124,11 @@ body{min-height:100vh;font-size:13px;}
 .picker-grid img{width:100%;height:100px;object-fit:cover;display:block;}
 .picker-grid span{display:block;font-size:10px;padding:2px 4px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .inp{background:var(--read);border:1px solid var(--border);color:var(--text);padding:4px 8px;border-radius:5px;font-size:12px;}
+.bcell{cursor:pointer;position:relative;}
+.bcell .none{height:70px;display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--error);}
+.pair .imgs.one{grid-template-columns:1fr;}
+.pair.need{border:2px solid var(--error);}
+.bcell:hover img,.bcell:focus img{opacity:.8;}
 @media(max-width:700px){.slot-grid{grid-template-columns:repeat(3,1fr);}}
 </style>
 </head>
@@ -219,8 +224,12 @@ body{min-height:100vh;font-size:13px;}
 </div>
 
 <script>
-/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.6 (2026-11-22)
+/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.7 (2026-11-30)
    v15.1: VAN 写真をセル幅に収める (1 ページ 6 枚) · BALING の日付 = その組を検査した CT の作業日 (CHECK LIST の Checked 順)
+   v15.7: 急ぎの対応 (形님 2026-11-30「일단은 급한대로 직원이 선택할 수 있게」) — AI の分類は v15.6 のまま。
+          ① BALING の写真を人が選べる (ヤード全景 · 検査員 · 各組の開梱/再梱包 · 組の追加/削除)
+          ② 検査書類を選べる (_書類 の PDF · PC の PDF)
+          (NA2611-05 P10: 再梱包 RIMG6381〜6393 · 検査員 RIMG9132 を AI が取れなかった件の自動化の改善は翌日 形님と決める)
    v15.6: COTECNA seal 記録のキーを IV | Partial | CT に (コンテナ再使用で上書きしない) · SEAL 出所 · 最初の保存日時 · Excel に出所と保存日時
    v15.5: リストに「検査書類」列 (✅ この Partial の書類あり / △ 書類はあるが不明 / ❌ この Partial の書類なし · AI を使わない)
    v15.4: 토르 実データ検証の結果 — 1 PDF に複数 Partial · 検査員の紙の食い違いは黄 · BALING の答えの長さ · 品目は CT の CHECK LIST から · 検査場所の業者名重複
@@ -551,15 +560,25 @@ JSON だけを返す:
 async function readDoc(item){
   if(S.docCache[item.id])return S.docCache[item.id];
   const blob=await grBlob(item.id);
-  const b64=await blobToB64(blob);
+  const out=await readDocB64(await blobToB64(blob),item.name);
+  S.docCache[item.id]=out;
+  return out;
+}
+/* v15.7: PC の PDF (FAX など SharePoint に無い検査書類) を直接読む */
+async function readDocFile(file){
+  const key='local:'+file.name+':'+file.size;
+  if(S.docCache[key])return S.docCache[key];
+  const out=await readDocB64(await blobToB64(file),file.name);
+  S.docCache[key]=out;
+  return out;
+}
+async function readDocB64(b64,fileName){
   const txt=await callAI([{type:'document',source:{type:'base64',media_type:'application/pdf',data:b64}},{type:'text',text:DOC_PROMPT}],8000);
   const j=parseJson(txt);
   /* v15.4: 1 つの PDF に複数 Partial の CHECK LIST (例 NA2610-10 の P19 · P20 共用 FAX) → 配列で返す */
   const lists=Array.isArray(j)?j:(Array.isArray(j.lists)?j.lists:[j]);
-  const out=lists.map(d=>Object.assign({},d,{file:item.name,
+  return lists.map(d=>Object.assign({},d,{file:fileName,
     rows:(d.rows||[]).map(r=>({no:r.no,ct:normCt(r.ct),seal:normSeal(r.seal),item:normItem(r.item),checked:toInt(r.checked),bales:toInt(r.bales)}))}));
-  S.docCache[item.id]=out;
-  return out;
 }
 function toInt(v){if(v==null||v==='')return null;const n=parseInt(String(v).replace(/[^\d-]/g,''),10);return isNaN(n)?null:n;}
 function normCt(s){return String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');}
@@ -781,16 +800,24 @@ async function runJob(row){
   /* 1) 検査書類 */
   const docFolder=cotItems.find(x=>x.folder&&x.name==='_書類');
   const docItems=docFolder?(await grListItem(docFolder.id)||[]).filter(x=>/\.pdf$/i.test(x.name)):[];
+  job.docItems=docItems.map(x=>({id:x.id,name:x.name}));
   const docs=[];
-  for(const d of docItems){
+  const forced=S.forcedDoc&&S.forcedDoc[row.groupKey];   /* v15.7: 人が選んだ検査書類 */
+  if(forced){
+    try{log('  選んだ検査書類を読む: '+forced.name);docs.push(...(forced.file?await readDocFile(forced.file):await readDoc(forced)));}
+    catch(e){if(e.code==='KEY')throw e;addIssue(job,'red','選んだ検査書類を読めません: '+forced.name+' ('+e.message+')',{kind:'doc'});}
+  }else for(const d of docItems){
     try{log('  検査書類を読む: '+d.name);docs.push(...(await readDoc(d)));}
-    catch(e){addIssue(job,'yellow','検査書類を読めません: '+d.name+' ('+e.message+')');}
+    catch(e){if(e.code==='KEY')throw e;addIssue(job,'yellow','検査書類を読めません: '+d.name+' ('+e.message+')');}
   }
   if(row.noCtIds&&row.noCtIds.length)addIssue(job,'red',`COMPASS でコンテナ番号が未入力の CT が ${row.noCtIds.length} 件あります (レポートに入りません)`,{kind:'compass'});
   if(!row.ctList.length){addIssue(job,'red','コンテナ番号のある CT がありません — COMPASS の入力を待ってください',{hard:true});job.state='ng';renderJob(job);return;}
   const compassCts=row.ctList.map(c=>c.ctNo);
-  const doc=pickDoc(docs,compassCts,row.partial);
+  let doc=pickDoc(docs,compassCts,row.partial);
+  /* 人が選んだ書類は CT が合わなくても使う (CT の食い違いは下の照合で赤になる) */
+  if(!doc&&forced&&docs.length)doc=docs.find(d=>normPartial(d.partial)===normPartial(row.partial))||docs[0];
   job.doc=doc;
+  if(doc&&forced)addIssue(job,'yellow','人が選んだ検査書類を使いました: '+doc.file);
   if(!doc)addIssue(job,'red','この Partial の検査書類 (CHECK LIST) が見つかりません — CT の順番は COMPASS 順、検査数は不明です',{kind:'doc'});
   else log('  書類: '+doc.file+' (CT '+(doc.rows||[]).length+' 行 · 検査数 '+(doc.total_checked??'?')+')');
   const ord=orderCts(compassCts,doc);
@@ -817,7 +844,7 @@ async function runJob(row){
     c.photos=items.map(x=>{const kp=kc&&(kc.photos||[]).find(p=>p.file===x.name);return {id:x.id,name:x.name,thumb:thumbUrl(x),hint:kp&&kp.van_slot?'エンジン推定 '+kp.van_slot:''};});
     await loadAll(c.photos);
     let res=null;
-    try{res=await classifyVan(c,row.voNo,row.partial);}catch(e){addIssue(job,'red',ctNo+': AI 分類に失敗 ('+e.message+')',{ct:ctNo,kind:'ai'});}
+    try{res=await classifyVan(c,row.voNo,row.partial);}catch(e){if(e.code==='KEY')throw e;addIssue(job,'red',ctNo+': AI 分類に失敗 ('+e.message+')',{ct:ctNo,kind:'ai'});}
     if(res){
       c.slots=res.slots;c.hasDate=res.hasDate;c.reads={seal:res.sealRead,ct:res.ctRead,board:res.boardRead,note:res.note};
       res.baling.forEach(b=>{b.p.type=b.type;b.p.setName=ctNo;job.baling.photos.push(b.p);});
@@ -875,7 +902,9 @@ async function prepareBaling(job,row,cotItems,kinds,docDates){
     const m=meta(s.name);
     const list=(await grListItem(s.id)||[]).filter(x=>x.file&&IMG_RE.test(x.name));
     const setItem=String(m.item||'').includes('/')?'':normItem(m.item);
-    list.forEach(x=>B.photos.push({id:x.id,name:x.name,thumb:thumbUrl(x),setName:s.name,item:'',setItem,hint:m.item?'品目 '+m.item:''}));
+    /* v15.7: 業者区分 (zip_kind) は人が選ぶ画面の並び順にだけ使う (AI の分類には使わない) */
+    const zipOf=n=>{const kp=(m.photos||[]).find(p=>p.file===n);return kp&&(kp.zip_kind==='press'||kp.zip_kind==='bara')?kp.zip_kind:'';};
+    list.forEach(x=>B.photos.push({id:x.id,name:x.name,thumb:thumbUrl(x),setName:s.name,item:'',setItem,zip:zipOf(x.name),hint:m.item?'品目 '+m.item:''}));
   }
   /* CT フォルダに混ざっていた BALING 写真 (沖縄紙業など) も含めて全部を同じ基準で分類する */
   const fromSets=B.photos;
@@ -883,8 +912,9 @@ async function prepareBaling(job,row,cotItems,kinds,docDates){
   /* 品目候補 */
   let items=uniq(((doc&&doc.rows)||[]).map(r=>r.item));
   if(!items.length&&kinds){items=uniq((kinds.baling||[]).flatMap(s=>String(s.item||'').split('/').map(normItem)));}
-  try{if(fromSets.length)await classifyBaling(fromSets,items);}catch(e){addIssue(job,'red','BALING の AI 分類に失敗 ('+e.message+')',{kind:'baling'});}
+  try{if(fromSets.length)await classifyBaling(fromSets,items);}catch(e){if(e.code==='KEY')throw e;addIssue(job,'red','BALING の AI 分類に失敗 ('+e.message+')',{kind:'baling'});}
   B.photos.filter(p=>p.hasDate==null).forEach(p=>{p.hasDate=true;});
+
   /* v15.4: 品目 (grade) は確かな情報を優先 — CT フォルダの写真 = その CT の CHECK LIST の品目 · 1 品目だけのセット = その品目 · ほかは AI */
   B.photos.forEach(p=>{
     const ct=job.cts.find(c=>c.ctNo===p.setName);
@@ -910,13 +940,13 @@ async function prepareBaling(job,row,cotItems,kinds,docDates){
     res=pairBales(B.photos,big);res.short={};
   }else res=pairBales(B.photos,need);
   B.need=need;B.pairs=res.pairs;B.short=res.short;
-  Object.keys(res.short).forEach(it=>addIssue(job,'red',`開梱・再梱包の組が足りません: ${it||'品目不明'} あと ${res.short[it]} 組 (検査数 ${need[it]}) — BALING レポートは作りません`,{kind:'short',hard:true}));
+  Object.keys(res.short).forEach(it=>addIssue(job,'red',`開梱・再梱包の組が足りません: ${it||'品目不明'} あと ${res.short[it]} 組 (検査数 ${need[it]}) — BALING レポートは作りません (下の BALING で組を足せます)`,{kind:'short',hard:true,item:it}));
   /* ヤード全景・検査員 = 各 1 枚 (v14.1 の BALING 様式は 1 組だけ載せる) */
   const nDates=1;
   const best=t=>B.photos.filter(p=>p.type===t).sort((a,b)=>(b.sharp||0)-(a.sharp||0)||byName(a,b)).slice(0,nDates);
   B.goods=best('goods_yard');B.insp=best('inspector');
-  if(B.goods.length<nDates)addIssue(job,'red',`ヤード全景 (Goods at Yard) が ${nDates} 枚必要ですが ${B.goods.length} 枚です`,{kind:'baling'});
-  if(B.insp.length<nDates)addIssue(job,'red',`古紙の前の検査員 (Inspector with Goods) が ${nDates} 枚必要ですが ${B.insp.length} 枚です`,{kind:'baling'});
+  if(B.goods.length<nDates)addIssue(job,'red',`ヤード全景 (Goods at Yard) が ${nDates} 枚必要ですが ${B.goods.length} 枚です — BALING の「ヤード全景」をクリックして選んでください`,{kind:'b_goods'});
+  if(B.insp.length<nDates)addIssue(job,'red',`古紙の前の検査員 (Inspector with Goods) が ${nDates} 枚必要ですが ${B.insp.length} 枚です — BALING の「検査員」をクリックして選んでください`,{kind:'b_insp'});
   /* 検査日 (D6 · v15.1): 開梱・再梱包の組 = その組を検査した CT の作業日。
      CHECK LIST の No 順に、各 CT の Checked の数だけ その CT の作業日 (COMPASS) を割り当てる。
      作業が 2 日にわたる場合 (例 16 日・17 日) も CT ごとの正しい日になる (v15.0 は全部を写真の届いた日で決めていた)。
@@ -927,14 +957,37 @@ async function prepareBaling(job,row,cotItems,kinds,docDates){
     const c=job.cts.find(x=>x.docRow===r);
     for(let i=0;i<(r.checked||0);i++)(seqByItem[r.item||'']=seqByItem[r.item||'']||[]).push((c&&c.date)||'');
   });
+  B.seqByItem=seqByItem;B.dates=dates;
+  assignPairDates(B);
+  B.goods.concat(B.insp).forEach(p=>{p.date=dates[0]||'';});
+  if(B.pairs.some(x=>!x.date)||B.goods.concat(B.insp).some(p=>!p.date))addIssue(job,'red','BALING 写真の検査日が分かりません',{kind:'date'});
+}
+/* 組ごとの検査日 (v15.1 の規則 · v15.7 で人が組を足したときも同じ規則で付け直す) */
+function assignPairDates(B){
   const usedN={};
   B.pairs.forEach(x=>{
     const it=x.item||'',k=usedN[it]||0;usedN[it]=k+1;
-    const seq=seqByItem[it]||[];
-    x.date=seq[k]||pickInspDate(dates,setYmd(x.open.setName));
+    const seq=(B.seqByItem||{})[it]||[];
+    x.date=seq[k]||pickInspDate(B.dates||[],setYmd(x.open&&x.open.setName))||((B.dates||[])[0]||'');
   });
-  B.goods.concat(B.insp).forEach(p=>{p.date=dates[0]||'';});
-  if(B.pairs.some(x=>!x.date)||B.goods.concat(B.insp).some(p=>!p.date))addIssue(job,'red','BALING 写真の検査日が分かりません',{kind:'date'});
+}
+/* v15.7: 人が BALING を直したあとに、足りない組 · 全景 · 検査員を数え直す */
+function recheckBaling(job){
+  const B=job.baling,need=B.need||{};
+  const done=x=>x.open&&x.rebale;
+  const short={};
+  Object.keys(need).forEach(it=>{
+    const have=B.pairs.filter(x=>done(x)&&(Object.keys(need).length===1||x.item===it)).length;
+    if(have<need[it])short[it]=need[it]-have;
+  });
+  B.short=short;
+  job.issues.forEach(i=>{
+    if(i.kind==='short')i.ack=!short[i.item||''];
+    if(i.kind==='b_goods'&&B.goods.length)i.ack=true;
+    if(i.kind==='b_insp'&&B.insp.length)i.ack=true;
+  });
+  assignPairDates(B);
+  B.goods.concat(B.insp).forEach(p=>{if(!p.date)p.date=(B.dates||[])[0]||'';});
 }
 
 async function finishJob(job){
@@ -961,6 +1014,13 @@ function renderJob(job){
       const btn=(i.level==='red'&&!i.hard&&!i.ack&&job.state!=='run')?` <button class="btn btn-ghost btn-sm" onclick="ackIssue('${esc(r.groupKey)}','${i.id}')">確認した (このまま)</button>`:'';
       return `<li class="${cls}">${i.level==='red'?'●':'▲'} ${esc(i.text)}${btn}</li>`;}).join('')+'</ul>';
   }
+  if(job.state!=='run'&&job.issues.some(i=>i.kind==='doc')){
+    /* v15.7: 検査書類を選ぶ (_書類 の PDF · PC の PDF) */
+    const K=esc(r.groupKey),opts=(job.docItems||[]).map(d=>`<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('');
+    h+=`<div class="filter-bar"><label>検査書類を選ぶ</label>${opts?`<select class="inp" onchange="chooseDoc('${K}',this.value,this.options[this.selectedIndex].text)" aria-label="_書類 の PDF"><option value="">_書類 の PDF…</option>${opts}</select>`:''}
+      <label class="btn btn-ghost btn-sm" style="cursor:pointer;">PC の PDF を選ぶ<input type="file" accept="application/pdf" style="display:none" onchange="chooseDocFile('${K}',this.files[0])"></label>
+      <span class="hint" style="margin:0;">選ぶとこの件だけ作り直します</span></div>`;
+  }
   if(job.state!=='run'){
     h+=`<div class="filter-bar"><label>検査場所</label><input class="inp" style="width:280px;" value="${esc(job.place)}" onchange="setPlace('${esc(r.groupKey)}',this.value)" aria-label="検査場所"></div>`;
   }
@@ -979,11 +1039,14 @@ function renderJob(job){
   const B=job.baling;
   if(job.state!=='run'&&(B.photos.length||Object.keys(B.need||{}).length)){
     const needTxt=Object.keys(B.need||{}).map(k=>(k||'品目不明')+' '+B.need[k]).join(' · ')||'不明';
-    h+=`<div class="ct-block"><div class="ct-title">BALING <small>写真 ${B.photos.length} 枚 · 検査数 ${esc(needTxt)} · 組 ${B.pairs.length} · 全景 ${B.goods.length} · 検査員 ${B.insp.length}</small></div><div class="pair-grid">`;
-    B.goods.forEach(p=>{h+=`<div class="pair"><div class="imgs"><img src="${imgSrc(p)}" alt="Goods at Yard"></div><div class="cap">Goods at Yard · ${esc(p.date)}</div></div>`;});
-    B.insp.forEach(p=>{h+=`<div class="pair"><div class="imgs"><img src="${imgSrc(p)}" alt="Inspector with Goods"></div><div class="cap">Inspector · ${esc(p.date)}</div></div>`;});
-    B.pairs.forEach((x,i)=>{h+=`<div class="pair"><div class="imgs"><img src="${imgSrc(x.open)}" alt="Open bale ${i+1}"><img src="${imgSrc(x.rebale)}" alt="Re-bale ${i+1}"></div><div class="cap">#${i+1} ${esc(x.item||'')} · ${esc(x.date||'')}</div></div>`;});
-    h+='</div></div>';
+    const K=esc(r.groupKey),done=B.pairs.filter(x=>x.open&&x.rebale).length;
+    /* v15.7: どの写真もクリックで選び直せる (v14.1 と同じく人が必ず選べる) */
+    const cell=(p,alt,call)=>`<div class="bcell" tabindex="0" role="button" aria-label="${alt} を選ぶ" onclick="${call}" onkeydown="if(event.key==='Enter'){${call}}">${p?`<img src="${imgSrc(p)}" alt="${alt}">`:'<div class="none">選ぶ</div>'}</div>`;
+    h+=`<div class="ct-block"><div class="ct-title">BALING <small>写真 ${B.photos.length} 枚 · 検査数 ${esc(needTxt)} · 組 ${done} · 全景 ${B.goods.length} · 検査員 ${B.insp.length} · 写真をクリックすると選び直せます</small></div><div class="pair-grid">`;
+    h+=`<div class="pair ${B.goods.length?'':'need'}"><div class="imgs one">${cell(B.goods[0],'Goods at Yard',`openBalingPicker('${K}','goods',0)`)}</div><div class="cap">Goods at Yard · ${esc((B.goods[0]||{}).date||'')}</div></div>`;
+    h+=`<div class="pair ${B.insp.length?'':'need'}"><div class="imgs one">${cell(B.insp[0],'Inspector with Goods',`openBalingPicker('${K}','insp',0)`)}</div><div class="cap">Inspector · ${esc((B.insp[0]||{}).date||'')}</div></div>`;
+    B.pairs.forEach((x,i)=>{h+=`<div class="pair ${x.open&&x.rebale?'':'need'}"><div class="imgs">${cell(x.open,'Open bale '+(i+1),`openBalingPicker('${K}','open',${i})`)}${cell(x.rebale,'Re-bale '+(i+1),`openBalingPicker('${K}','rebale',${i})`)}</div><div class="cap">#${i+1} ${esc(x.item||'')} · ${esc(x.date||'')} <button class="btn btn-ghost btn-sm" style="padding:0 6px;" onclick="removePair('${K}',${i})" aria-label="組 ${i+1} を外す">×</button></div></div>`;});
+    h+=`</div><div class="mt8"><button class="btn btn-ghost btn-sm" onclick="addPair('${K}')">＋ 組を足す (開梱 · 再梱包を選ぶ)</button></div></div>`;
   }
   if(job.state!=='run'){
     h+=`<div class="mt12" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">`;
@@ -1008,13 +1071,13 @@ function afterEdit(j){j.state=blocking(j).length?'ng':'ok';renderJob(j);if(j.sta
 let PK=null;
 function openPicker(key,ci,slot){
   const j=jobOf(key);if(!j||j.state==='run')return;
-  const c=j.cts[ci];PK={key,ci,slot,last:document.activeElement};
+  const c=j.cts[ci];PKB=null;PK={key,ci,slot,last:document.activeElement};
   document.getElementById('pickerTitle').textContent=`${c.ctNo} · ${SLOT_JA[slot]} の写真を選ぶ`;
   document.getElementById('pickerGrid').innerHTML=c.photos.map((p,i)=>`<div tabindex="0" role="button" onclick="pickPhoto(${i})" onkeydown="if(event.key==='Enter')pickPhoto(${i})"><img src="${imgSrc(p)}" alt="${esc(p.name)}"><span>${esc(p.name)}</span></div>`).join('')||'<span class="hint">このフォルダに写真がありません</span>';
   const pk=document.getElementById('picker');pk.classList.add('on');
   const first=pk.querySelector('.picker-grid div');if(first)first.focus();
 }
-function closePicker(){document.getElementById('picker').classList.remove('on');if(PK&&PK.last&&PK.last.focus)PK.last.focus();PK=null;}
+function closePicker(){document.getElementById('picker').classList.remove('on');const l=(PK&&PK.last)||(PKB&&PKB.last);if(l&&l.focus)l.focus();PK=null;PKB=null;}
 function pickPhoto(i){
   if(!PK)return;
   const j=jobOf(PK.key),c=j.cts[PK.ci],p=c.photos[i];
@@ -1024,7 +1087,64 @@ function pickPhoto(i){
   SLOT_ORDER.forEach(s=>{if(!c.slots[s]&&!j.issues.some(x=>x.ct===c.ctNo&&x.slot===s&&!x.ack))addIssue(j,'red',`${c.ctNo}: ${SLOT_JA[s]} の写真がありません`,{ct:c.ctNo,slot:s,kind:'slot'});});
   closePicker();afterEdit(j);
 }
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&PK)closePicker();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&(PK||PKB))closePicker();});
+
+/* ── v15.7: BALING を人が選ぶ (ヤード全景 · 検査員 · 組の開梱/再梱包) ── */
+let PKB=null;
+const B_JA={goods:'ヤード全景 (Goods at Yard)',insp:'検査員 (Inspector with Goods)',open:'開梱 (Open bale)',rebale:'再梱包 (Re-bale)'};
+function balingCandidates(j,target){
+  const B=j.baling;
+  /* 候補: BALING 写真 (AI の判定・業者区分が合うものを先に) + CT フォルダの写真 (最後に) */
+  const want={goods:'goods_yard',insp:'inspector',open:'open_bale',rebale:'rebale'}[target];
+  const zipOk={goods:'press',rebale:'press',open:'bara',insp:'bara'}[target];
+  const score=p=>(p.type===want?0:2)+(p.zip===zipOk?0:1);
+  const list=B.photos.slice().sort((a,b)=>score(a)-score(b)||byName(a,b));
+  const seen=new Set(list.map(p=>p.id));
+  j.cts.forEach(c=>c.photos.forEach(p=>{if(!seen.has(p.id)){seen.add(p.id);list.push(Object.assign(p,{setName:p.setName||c.ctNo}));}}));
+  return list;
+}
+function openBalingPicker(key,target,idx){
+  const j=jobOf(key);if(!j||j.state==='run')return;
+  if(PK)PK=null;
+  const list=balingCandidates(j,target);
+  PKB={key,target,idx,list,last:document.activeElement};
+  document.getElementById('pickerTitle').textContent=`BALING · ${B_JA[target]}${target==='open'||target==='rebale'?' #'+(idx+1):''} の写真を選ぶ`;
+  const typ={goods_yard:'全景',inspector:'検査員',open_bale:'開梱',rebale:'再梱包',other:'その他'};
+  document.getElementById('pickerGrid').innerHTML=list.map((p,i)=>`<div tabindex="0" role="button" onclick="pickBalingPhoto(${i})" onkeydown="if(event.key==='Enter')pickBalingPhoto(${i})"><img src="${imgSrc(p)}" alt="${esc(p.name)}"><span>${esc(p.name)}${p.type?' · '+(typ[p.type]||p.type):''}${p.zip?' · '+(p.zip==='press'?'プレス':'バラ'):''}</span></div>`).join('')||'<span class="hint">写真がありません</span>';
+  const pk=document.getElementById('picker');pk.classList.add('on');
+  const first=pk.querySelector('.picker-grid div');if(first)first.focus();
+}
+function pickBalingPhoto(i){
+  if(!PKB)return;
+  const j=jobOf(PKB.key),B=j.baling,p=PKB.list[i];
+  if(p.hasDate==null)p.hasDate=true;
+  if(PKB.target==='goods'){B.goods=[p];p.type='goods_yard';}
+  else if(PKB.target==='insp'){B.insp=[p];p.type='inspector';}
+  else{const x=B.pairs[PKB.idx];if(x){x[PKB.target]=p;p.type=PKB.target==='open'?'open_bale':'rebale';}}
+  PKB=null;closePicker();
+  recheckBaling(j);afterEdit(j);
+}
+function addPair(key){
+  const j=jobOf(key);if(!j)return;const B=j.baling;
+  const items=Object.keys(B.need||{});
+  const it=items.find(k=>(B.short||{})[k])||items[0]||'';
+  B.pairs.push({open:null,rebale:null,item:it,num:null});
+  recheckBaling(j);renderJob(j);
+  openBalingPicker(key,'open',B.pairs.length-1);
+}
+function removePair(key,i){const j=jobOf(key);if(!j)return;j.baling.pairs.splice(i,1);recheckBaling(j);afterEdit(j);}
+/* ── v15.7: 検査書類を選んで、この件だけ作り直す ── */
+function chooseDoc(key,id,name){if(!id)return;S.forcedDoc=S.forcedDoc||{};S.forcedDoc[key]={id,name};return rerunJob(key);}
+function chooseDocFile(key,file){if(!file)return;S.forcedDoc=S.forcedDoc||{};S.forcedDoc[key]={file,name:file.name};return rerunJob(key);}
+async function rerunJob(key){
+  const row=S.inspList.find(r=>r.groupKey===key);if(!row)return;
+  try{await runJob(row);}catch(e){keyOrError(row,e);}
+}
+function keyOrError(row,e){
+  const j=S.jobs[row.groupKey];
+  if(j){addIssue(j,'red',(e.code==='KEY'?'':'処理エラー: ')+e.message,{hard:true,kind:e.code==='KEY'?'key':'error'});j.state='ng';renderJob(j);}
+  log((e.code==='KEY'?'':'処理エラー: ')+e.message,'err');
+}
 
 /* ══════════ レポート作成 (VAN · BALING · D16) ══════════ */
 async function finalB64(p,date,hasDate){
@@ -1054,9 +1174,9 @@ async function buildReports(job){
     const van=buildVanDocx();
     out.push({buf:van,name:name+'_VAN.docx',label:'VAN'});
     const B=job.baling;
-    if(!Object.keys(B.short||{}).length&&B.pairs.length){
+    if(!Object.keys(B.short||{}).length&&B.pairs.some(x=>x.open&&x.rebale)&&B.goods.length&&B.insp.length){
       const pairs=[];
-      for(const x of B.pairs)pairs.push({open:await finalB64(x.open,x.date,x.open.hasDate),rebale:await finalB64(x.rebale,x.date,x.rebale.hasDate)});
+      for(const x of B.pairs.filter(x=>x.open&&x.rebale))pairs.push({open:await finalB64(x.open,x.date,x.open.hasDate),rebale:await finalB64(x.rebale,x.date,x.rebale.hasDate)});
       const g=[],ins=[];
       for(const p of B.goods)g.push(await finalB64(p,p.date,p.hasDate));
       for(const p of B.insp)ins.push(await finalB64(p,p.date,p.hasDate));
@@ -1083,7 +1203,7 @@ async function proceedSelected(){
   const rows=S.selectedKeys.map(k=>S.inspList.find(r=>r.groupKey===k)).filter(Boolean);
   for(const row of rows){
     try{await runJob(row);}
-    catch(e){const j=S.jobs[row.groupKey];if(j){addIssue(j,'red','処理エラー: '+e.message,{hard:true});j.state='ng';renderJob(j);}log('処理エラー: '+e.message,'err');}
+    catch(e){keyOrError(row,e);}
   }
   const done=rows.filter(r=>S.jobs[r.groupKey]&&S.jobs[r.groupKey].state==='ok').length;
   setProgress(100,`完了: 自動 ${done} 件 / 確認が必要 ${rows.length-done} 件`);
@@ -1141,8 +1261,8 @@ function startTool(){
 LEENAI.init({
   sys:'C-02',
   name:'COTECNAレポートツール',
-  version:'15.6',
-  date:'2026-11-22',
+  version:'15.7',
+  date:'2026-11-30',
   desc:'COMPASS・COTECNA 検査書類・SharePoint の写真から COTECNA 検査レポート (VAN・BALING) を作成します',
   onReady:startTool,
 });

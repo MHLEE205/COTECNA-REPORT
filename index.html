@@ -224,8 +224,19 @@ body{min-height:100vh;font-size:13px;}
 </div>
 
 <script>
-/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.7 (2026-11-30)
+/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.10 (2026-12-01)
    v15.1: VAN 写真をセル幅に収める (1 ページ 6 枚) · BALING の日付 = その組を検査した CT の作業日 (CHECK LIST の Checked 順)
+   v15.10: 形님と 1 項目ずつ決めた内容 (2026-12-01) —
+          BALING 検査員 = 検査員が主役 · 背景が古紙/ベール (遠くの小さな人 · コンテナ前は除く) · 紙が VO-Partial と合う写真を優先して最初の 1 枚 (決定 1 · 2-A)
+          AI の答えの照合は ID で · ファイル名はゆるく (v15.8 の KANEKO · FUJI 回帰の修正)
+          検査番号の無い BALING セットは IV の Partial が 1 つのときだけ自動で使う (項目 8)
+          ※ 組の作り方 · 日付 · 品目 などは v14.1 で実務に使われてきた方式のまま (形님 2026-12-01 「그렇게 해줘」)
+   v15.9: BALING が足りなくても「未完成のまま作成」(空欄 · ファイル名 _BALING_未完成) · 写真選びで PC の写真を追加できる
+          (NA2610-14 P24 FUJI: 業者は送ったが C-01 が開梱 · 検査員の写真を受け取れず、BALING が作れない状態だった — 形님 「원천 봉쇄는 문제」)
+   v15.8: BALING 分類の根本対策 (NA2611-05 P10: 再梱包 13 枚中 5 枚 · 検査員 0 枚) — 比べて見分ける方式はそのまま、
+          ① 業者区分 (C-01 zip_kind: OOMOTO のプレス/バラ) ごとに並べて比べる · 1 回 最大 24 枚 · KANEKO のファイル名 (検査済み/開梱/ヤード/検査員) も手がかり
+          ② 答えは ID + ファイル名で受け取り 全部そろっているか確認 (ずれたら聞き直し)
+          ③ 自己確認: 再梱包 · 開梱が検査数に足りない / 検査員が無いときは、候補だけを絞って聞き直す · 検査員の紙 (VO-Partial) を照合 (違えば黄)
    v15.7: 急ぎの対応 (形님 2026-11-30「일단은 급한대로 직원이 선택할 수 있게」) — AI の分類は v15.6 のまま。
           ① BALING の写真を人が選べる (ヤード全景 · 検査員 · 各組の開梱/再梱包 · 組の追加/削除)
           ② 検査書類を選べる (_書類 の PDF · PC の PDF)
@@ -247,7 +258,7 @@ body{min-height:100vh;font-size:13px;}
 
 const MODEL='claude-opus-5-5';
 const AI_MAX_SIDE=1024;          /* AI に送る写真の長辺 (費用・速度のため縮小。レポートには原本) */
-const BALING_CHUNK=40;           /* BALING 写真を 1 回の AI 呼び出しで送る上限 */
+/* BALING の 1 回の枚数は b.js の BALING_GROUP_MAX (v15.8: 業者区分ごと · 最大 24 枚) */
 /* COTECNA seal 記録 (このツール専用の記録ファイル · ドライブは LEENAI_COMMON の値を使う) */
 const SEAL_JSON_PATH='古紙/-. AI 活用/C-02-COTECNA/cotecna_seal_master.json';
 const SLOT_ORDER=['empty','half','full','right_door','inspector','cotecna_seal'];
@@ -717,29 +728,85 @@ async function classifyVan(ctInfo,vo,partial){
 }
 
 /* ── BALING (判断順: 人物 → 塊 → 散らばり · v14.1 + D5) ── */
+/* ── BALING (v15.8) ──
+   比べて見分ける方式はそのまま (形님: 「여러 장을 깔아 놓고 봐야 구분이 더 잘 된다」)。直した点:
+   (1) 業者が付けた区分 (C-01 の zip_kind: OOMOTO のプレス/バラ) ごとに並べて比べる · 1 回は最大 BALING_GROUP_MAX 枚
+   (2) 答えは写真の ID とファイル名で受け取り、全部そろっているか確かめる (番号のずれを検出 · ずれたらその組を 1 回聞き直す)
+   (3) 足りなければ「〜の写真を全部選んで」と絞って聞き直す (balingFind) — prepareBaling の自己確認
+   NA2611-05 P10 (78 枚を 40 枚ずつ · プレス/バラ混在 · 番号で回答) で 再梱包 13→5 · 検査員 1→0 になった件の対策 */
+const BALING_GROUP_MAX=24;
 function balingPrompt(items){
-  return `古紙のベーリング検査写真です。番号付きの各写真を分類してください。
+  return `古紙のベーリング検査写真です。各写真の前に [ID | ファイル名 | 業者区分] が書いてあります。写真どうしを見比べて、全部の写真を分類してください。
 判断の順番 (上から最初に当てはまったもの):
-① 人物(検査員)が少しでも写っていれば inspector。
-② 古紙ベールの塊が写っている: 倉庫・ヤードに複数段・複数列で並ぶ全景なら goods_yard、塊 1 個が主役なら rebale。針金・紐・テープ・COTECNA ラベルの跡があれば必ず rebale。横倒し・崩れかけ・斜めでも塊の形が残っていれば rebale。迷ったら rebale。
+① 検査員 (ヘルメット・ベスト) が主役として大きく写り、背景が古紙・ベールなら inspector (形님 決定 2026-12-01)。人が遠くに小さく写っているだけの写真は inspector にせず、写っている古紙で ②③ を判断する。背景がコンテナの扉・外観の検査員写真は VAN 用なので other。
+② 古紙ベールの塊が写っている: 主役のベールが無く、倉庫・ヤードに複数段・複数列で並ぶ全景なら goods_yard。塊 1 個が主役なら rebale (後ろに他のベールの山が写っていても rebale)。COTECNA のラベル・番号札 (①② など)・針金・紐・テープが付いたベールは必ず rebale。横倒し・崩れかけ・斜めでも塊の形が残っていれば rebale。迷ったら rebale。
 ③ 塊の形がまったく無く紙が散らばっているだけ、袋に入っているだけでプレスされていない、または圧縮機(ベーラー)が写っていて中に古紙が散らばって見える写真は open_bale。
 ④ 書類・計量票・機械だけ・その他は other。
+業者区分: 「プレス」= 再梱包とヤード全景の側 (open_bale にしない) · 「バラ」= 開梱と検査員の側 (rebale · goods_yard にしない)。「なし」は区分なし。
+ファイル名に「検査済み」(rebale) ·「開梱」(open_bale) ·「ヤード」(goods_yard) ·「検査員」(inspector) があれば、写真と明らかに違う場合を除きそれに従う。
 品目(grade)の候補: ${items.length?items.join(' / '):'不明'}。ファイル名・フォルダ名の手がかり(例 OMG, BBC, (OCC))や写真から分かれば入れ、分からなければ null。
-has_date: 写真に撮影日付の文字が写っているか。sharp: 写真の鮮明さ 1〜5。
-JSON 配列だけを返す:
-[{"photo":1,"type":"goods_yard|inspector|open_bale|rebale|other","item":"OMG","has_date":true,"sharp":4}]`;
+has_date: 写真に撮影日付の文字が写っているか。sharp: 写真の鮮明さ 1〜5。board: inspector の写真で人が持っている紙の文字 (例 "X.13.100202-P10")、無ければ null。
+必ず全部の写真について 1 行ずつ、ID とファイル名を写して返す。JSON 配列だけを返す:
+[{"id":"F01","file":"RIMG6385.JPG","type":"goods_yard|inspector|open_bale|rebale|other","item":"OMG","has_date":true,"sharp":4,"board":null}]`;
+}
+function zipJa(z){return z==='press'?'プレス':z==='bara'?'バラ':'なし';}
+function balingContent(part,text){
+  const content=[];
+  part.forEach((p,i)=>{p._bid='F'+String(i+1).padStart(2,'0');
+    content.push({type:'text',text:`[${p._bid} | ${p.setName?p.setName+'/':''}${p.name} | ${zipJa(p.zip)}]${p.hint?' (参考: '+p.hint+')':''}`});content.push(imgBlock(p.ai));});
+  content.push({type:'text',text});
+  return content;
+}
+/* 業者区分ごとにまとめ、BALING_GROUP_MAX 枚までの組に均等に分ける */
+function balingGroups(ph){
+  const by={};ph.forEach(p=>{const k=p.zip||'';(by[k]=by[k]||[]).push(p);});
+  const out=[];
+  Object.keys(by).sort().forEach(k=>{const g=by[k].slice().sort(byName);const n=Math.ceil(g.length/BALING_GROUP_MAX);const size=Math.ceil(g.length/n);for(let i=0;i<g.length;i+=size)out.push(g.slice(i,i+size));});
+  return out;
+}
+/* 答えが写真と 1 対 1 で合っているか (ID とファイル名の両方) */
+/* v15.10: 照合は ID (写真の前に付けた短い印) で行い、ファイル名はゆるく確かめる。
+   v15.8 は「ファイル名が 1 字でも違えば失敗」にしていたため、KANEKO (全角数字・括弧) · FUJI (40 字の英数字) で
+   組ごと全部が「未分類」になった (토르 検証 2026-12-01)。ファイル名の食い違いが 2 割を超えたときだけ ずれ とみなす */
+function looseName(s){return String(s||'').normalize('NFKC').split('/').pop().toLowerCase().replace(/\s/g,'');}
+function balingAnswerOk(part,arr){
+  if(!Array.isArray(arr))return false;
+  const seen=new Set();let diff=0;
+  for(const a of arr){const p=part.find(x=>x._bid===a.id);if(!p||seen.has(a.id))return false;seen.add(a.id);
+    const x=looseName(a.file),y=looseName(p.name);if(x!==y&&!x.endsWith(y)&&!y.endsWith(x))diff++;}
+  return seen.size===part.length&&diff<=Math.max(1,Math.floor(part.length*0.2));
 }
 async function classifyBaling(photos,items){
   const ph=photos.filter(p=>p.ai);
-  for(let k=0;k<ph.length;k+=BALING_CHUNK){
-    const part=ph.slice(k,k+BALING_CHUNK),content=[];
-    part.forEach((p,i)=>{content.push({type:'text',text:`[写真 ${i+1}] ${p.setName?p.setName+'/':''}${p.name}${p.hint?' (参考: '+p.hint+')':''}`});content.push(imgBlock(p.ai));});
-    content.push({type:'text',text:balingPrompt(items)});
-    const arr=parseJson(await callAI(content,Math.min(16000,600+part.length*150)));   /* v15.4: 19 枚で答えが切れた (KANEKO P22) → 余裕を大きく */
-    (Array.isArray(arr)?arr:[]).forEach(a=>{const p=part[(+a.photo)-1];if(!p)return;
+  const bad=[];
+  for(const part of balingGroups(ph)){
+    let arr=null;
+    for(let t=0;t<2;t++){
+      arr=parseJson(await callAI(balingContent(part,balingPrompt(items)),Math.min(16000,600+part.length*170)));
+      if(balingAnswerOk(part,arr))break;
+      arr=t===0?null:arr;   /* 1 回目がずれていたら聞き直す */
+    }
+    const ok=balingAnswerOk(part,arr);
+    if(!ok)bad.push(...part.map(p=>p.name));
+    if(!ok)continue;   /* ずれたままの答えは使わない */
+    arr.forEach(a=>{const p=part.find(x=>x._bid===a.id);if(!p)return;
       p.type=['goods_yard','inspector','open_bale','rebale','other'].includes(a.type)?a.type:'other';
-      p.item=normItem(a.item)||p.item||'';p.hasDate=a.has_date!==false;p.sharp=+a.sharp||3;});
+      p.item=normItem(a.item)||p.item||'';p.hasDate=a.has_date!==false;p.sharp=+a.sharp||3;p.board=a.board||'';});
   }
+  return {bad};
+}
+/* 絞った聞き直し: 候補の中から「〜の写真」を全部選ぶ */
+async function balingFind(cands,question){
+  if(!cands.length)return [];
+  const out=[];
+  for(const part of balingGroups(cands)){
+    const text=`上の写真の中から、${question} を全部選んでください。当てはまる写真が無ければ空。
+各写真の ID とファイル名を写して返す。JSON だけを返す: {"pick":[{"id":"F01","file":"RIMG6385.JPG","board":null}]}
+(board は人物が持っている紙の文字。無ければ null)`;
+    const r=parseJson(await callAI(balingContent(part,text),Math.min(8000,300+part.length*60)));
+    (r&&r.pick||[]).forEach(a=>{const p=part.find(x=>x._bid===a.id);if(p&&(!a.file||looseName(a.file)===looseName(p.name)||looseName(p.name).endsWith(looseName(a.file))||looseName(a.file).endsWith(looseName(p.name)))){if(a.board)p.board=a.board;out.push(p);}});
+  }
+  return out;
 }
 /* 開梱 ↔ 再梱包 の組 (D3: 検査数ちょうど · D4: 同じ grade) · ファイル名の番号が同じものを先に組む (v14.1 の KANEKO 規則の一般化) */
 function pairBales(photos,needByItem){
@@ -894,26 +961,37 @@ async function prepareBaling(job,row,cotItems,kinds,docDates){
   const sets=bf?(await grListItem(bf.id)||[]).filter(x=>x.folder):[];
   const meta=n=>(kinds&&kinds.baling||[]).find(s=>s.set===n)||{};
   let mine=sets.filter(s=>normPartial(meta(s.name).partial)===normPartial(row.partial));
+  let unsure=[];
   if(!mine.length){
     const nulls=sets.filter(s=>!meta(s.name).partial);
-    if(nulls.length){mine=nulls;addIssue(job,'yellow',`検査番号の付いていない BALING 写真 (${nulls.length} 組) を使いました`);}
+    /* v15.10: 検査番号の無いセットを自動で使うのは、その IV の Partial が 1 つだけのときだけ (別 Partial の写真が混ざらないように)
+       Partial が複数なら自動では使わず、人が選ぶ候補にだけ入れる */
+    const ivParts=uniq(S.inspList.filter(r=>r.ivNo===row.ivNo).map(r=>normPartial(r.partial)).concat(((kinds&&kinds.containers)||[]).map(x=>normPartial(x.partial))));
+    if(nulls.length&&ivParts.length<=1){mine=nulls;addIssue(job,'yellow',`検査番号の付いていない BALING 写真 (${nulls.length} 組) を使いました (この IV の Partial は 1 つだけ)`);}
+    else if(nulls.length){unsure=nulls;addIssue(job,'red',`BALING 写真に検査番号が無く、この IV には Partial が ${ivParts.length} つあるため自動では使いません — BALING の写真をクリックして選んでください`,{kind:'b_set'});}
+  }
+  for(const s of unsure){
+    const list=(await grListItem(s.id)||[]).filter(x=>x.file&&IMG_RE.test(x.name));
+    list.forEach(x=>B.photos.push({id:x.id,name:x.name,thumb:thumbUrl(x),setName:s.name,item:'',setItem:'',zip:'',type:'other',unsure:true,hasDate:true}));
   }
   for(const s of mine){
     const m=meta(s.name);
     const list=(await grListItem(s.id)||[]).filter(x=>x.file&&IMG_RE.test(x.name));
     const setItem=String(m.item||'').includes('/')?'':normItem(m.item);
-    /* v15.7: 業者区分 (zip_kind) は人が選ぶ画面の並び順にだけ使う (AI の分類には使わない) */
+    /* 業者区分 (C-01 zip_kind: press = プレス / bara = バラ) — v15.8 から AI の比較の組分けと判定の範囲にも使う */
     const zipOf=n=>{const kp=(m.photos||[]).find(p=>p.file===n);return kp&&(kp.zip_kind==='press'||kp.zip_kind==='bara')?kp.zip_kind:'';};
     list.forEach(x=>B.photos.push({id:x.id,name:x.name,thumb:thumbUrl(x),setName:s.name,item:'',setItem,zip:zipOf(x.name),hint:m.item?'品目 '+m.item:''}));
   }
   /* CT フォルダに混ざっていた BALING 写真 (沖縄紙業など) も含めて全部を同じ基準で分類する */
-  const fromSets=B.photos;
-  await loadAll(fromSets.filter(p=>!p.b64));
+  const fromSets=B.photos.filter(p=>!p.unsure);
+  await loadAll(B.photos.filter(p=>!p.b64));
   /* 品目候補 */
   let items=uniq(((doc&&doc.rows)||[]).map(r=>r.item));
   if(!items.length&&kinds){items=uniq((kinds.baling||[]).flatMap(s=>String(s.item||'').split('/').map(normItem)));}
-  try{if(fromSets.length)await classifyBaling(fromSets,items);}catch(e){if(e.code==='KEY')throw e;addIssue(job,'red','BALING の AI 分類に失敗 ('+e.message+')',{kind:'baling'});}
+  try{if(fromSets.length){const r=await classifyBaling(fromSets,items);if(r.bad.length)addIssue(job,'yellow',`BALING: AI の答えが写真と合わない組がありました (${r.bad.length} 枚 · 聞き直し後も) — その写真は「その他」扱い`);}}
+  catch(e){if(e.code==='KEY')throw e;addIssue(job,'red','BALING の AI 分類に失敗 ('+e.message+')',{kind:'baling'});}
   B.photos.filter(p=>p.hasDate==null).forEach(p=>{p.hasDate=true;});
+  enforceZip(B);
 
   /* v15.4: 品目 (grade) は確かな情報を優先 — CT フォルダの写真 = その CT の CHECK LIST の品目 · 1 品目だけのセット = その品目 · ほかは AI */
   B.photos.forEach(p=>{
@@ -933,6 +1011,8 @@ async function prepareBaling(job,row,cotItems,kinds,docDates){
   const sumRows=Object.values(need).reduce((a,b)=>a+b,0);
   if(doc&&doc.total_checked!=null&&rows.some(r=>r.checked!=null)&&doc.total_checked!==sumRows)addIssue(job,'yellow',`検査数: 合計行 ${doc.total_checked} と各行の合計 ${sumRows} が違います (各行の合計を使います)`);
   if(doc&&doc.pir_checked!=null&&doc.pir_checked!==sumRows&&sumRows)addIssue(job,'yellow',`検査数: PIR ${doc.pir_checked} と CHECK LIST ${sumRows} が違います`);
+  /* v15.8: 自己確認 — 検査数に足りない / 検査員が無いときは、候補だけを絞って聞き直す */
+  try{await balingRecheck(job,need);}catch(e){if(e.code==='KEY')throw e;addIssue(job,'yellow','BALING の聞き直しに失敗 ('+e.message+')');}
   let res;
   if(!Object.keys(need).length){
     addIssue(job,'red','検査数 (Checked) が分かりません — 組の数を確かめられません',{kind:'baling'});
@@ -944,7 +1024,11 @@ async function prepareBaling(job,row,cotItems,kinds,docDates){
   /* ヤード全景・検査員 = 各 1 枚 (v14.1 の BALING 様式は 1 組だけ載せる) */
   const nDates=1;
   const best=t=>B.photos.filter(p=>p.type===t).sort((a,b)=>(b.sharp||0)-(a.sharp||0)||byName(a,b)).slice(0,nDates);
-  B.goods=best('goods_yard');B.insp=best('inspector');
+  B.goods=best('goods_yard');
+  /* v15.10 (形님 決定 2: A 案): 検査員は 紙が VO-Partial と合う写真を優先 → 最初の検査日の最初の 1 枚 (v14.1 と同じ順) */
+  B.insp=B.photos.filter(p=>p.type==='inspector').sort((a,b)=>((boardOk(a.board,row.voNo,row.partial)===true)?0:1)-((boardOk(b.board,row.voNo,row.partial)===true)?0:1)||String(setYmd(a.setName)||'').localeCompare(String(setYmd(b.setName)||''))||byName(a,b)).slice(0,nDates);
+  /* 検査員の紙 (VO-Partial) を照合 — 違っても止めない (業者の書き間違いがある · v15.4 と同じ) */
+  if(B.insp[0]&&B.insp[0].board&&boardOk(B.insp[0].board,row.voNo,row.partial)===false)addIssue(job,'yellow',`BALING 検査員の紙 「${B.insp[0].board}」 が ${row.voNo}-${row.partial} と違います (業者の書き間違いの可能性)`);
   if(B.goods.length<nDates)addIssue(job,'red',`ヤード全景 (Goods at Yard) が ${nDates} 枚必要ですが ${B.goods.length} 枚です — BALING の「ヤード全景」をクリックして選んでください`,{kind:'b_goods'});
   if(B.insp.length<nDates)addIssue(job,'red',`古紙の前の検査員 (Inspector with Goods) が ${nDates} 枚必要ですが ${B.insp.length} 枚です — BALING の「検査員」をクリックして選んでください`,{kind:'b_insp'});
   /* 検査日 (D6 · v15.1): 開梱・再梱包の組 = その組を検査した CT の作業日。
@@ -961,6 +1045,36 @@ async function prepareBaling(job,row,cotItems,kinds,docDates){
   assignPairDates(B);
   B.goods.concat(B.insp).forEach(p=>{p.date=dates[0]||'';});
   if(B.pairs.some(x=>!x.date)||B.goods.concat(B.insp).some(p=>!p.date))addIssue(job,'red','BALING 写真の検査日が分かりません',{kind:'date'});
+}
+/* 業者区分を守る — プレス = 再梱包かヤード全景 · バラ = 開梱か検査員 */
+function enforceZip(B){
+  B.photos.forEach(p=>{
+    if(p.zip==='press'&&p.type==='open_bale')p.type='rebale';
+    if(p.zip==='bara'&&(p.type==='rebale'||p.type==='goods_yard'))p.type='open_bale';
+  });
+}
+/* v15.8 自己確認: 再梱包 · 開梱が検査数に足りない / 検査員が無い → 候補だけを並べて絞って聞き直す */
+async function balingRecheck(job,need){
+  const B=job.baling,total=Object.values(need||{}).reduce((a,b)=>a+b,0);
+  const cnt=t=>B.photos.filter(p=>p.type===t).length;
+  const before={rebale:cnt('rebale'),open_bale:cnt('open_bale'),inspector:cnt('inspector')};
+  if(total&&cnt('rebale')<total){
+    const c=B.photos.filter(p=>!p.unsure&&p.zip!=='bara'&&(p.type==='goods_yard'||p.type==='other'||!p.type));
+    (await balingFind(c,'COTECNA のラベル・番号札・テープが付いた古紙ベールが 1 個 主役として写っている写真 (後ろに他のベールの山があってもよい)')).forEach(p=>{p.type='rebale';});
+  }
+  if(total&&cnt('open_bale')<total){
+    const c=B.photos.filter(p=>!p.unsure&&p.zip!=='press'&&(p.type==='other'||p.type==='goods_yard'||!p.type));
+    (await balingFind(c,'ベールの形が無く、開梱してばらばらになった古紙 (圧縮機の中に散らばった古紙を含む) が写っている写真')).forEach(p=>{p.type='open_bale';});
+  }
+  if(!cnt('inspector')){
+    const c=B.photos.filter(p=>p.zip!=='press'&&!p.unsure);
+    const f=await balingFind(c,'検査員 (ヘルメット・ベスト) が主役として大きく写り、背景が古紙・ベールの写真 (人が遠くに小さく写っているだけの写真 · 背景がコンテナの写真は除く)');
+    if(f[0])f[0].type='inspector';
+  }
+  enforceZip(B);
+  const after={rebale:cnt('rebale'),open_bale:cnt('open_bale'),inspector:cnt('inspector')};
+  const ch=Object.keys(after).filter(k=>after[k]!==before[k]).map(k=>`${k} ${before[k]}→${after[k]}`);
+  if(ch.length)log('  BALING 聞き直し: '+ch.join(' · '));
 }
 /* 組ごとの検査日 (v15.1 の規則 · v15.7 で人が組を足したときも同じ規則で付け直す) */
 function assignPairDates(B){
@@ -1051,6 +1165,7 @@ function renderJob(job){
   if(job.state!=='run'){
     h+=`<div class="mt12" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">`;
     if(!bl.length)h+=`<button class="btn btn-ok btn-sm" onclick="buildReports(S.jobs['${esc(r.groupKey)}'])">レポートを作り直す</button>`;
+    if(balingIncomplete(job)&&!job.forceBaling)h+=`<button class="btn btn-ghost btn-sm" onclick="forceBaling('${esc(r.groupKey)}')" title="足りない写真は空欄のまま作ります · ファイル名に 未完成">BALING を未完成のまま作成 (空欄あり)</button>`;
     else h+=`<span class="hint" style="margin:0;">赤の項目を直すか「確認した」を押すとレポートを作ります</span>`;
     if(job.built)h+=job.built.map(d=>`<a class="dl-btn" href="${d.url}" download="${esc(d.name)}"><span><span class="dl-name">${esc(d.label)}</span><span class="dl-size">${(d.size/1024).toFixed(0)} KB · ${esc(d.name)}</span></span></a>`).join('');
     h+='</div>';
@@ -1110,7 +1225,8 @@ function openBalingPicker(key,target,idx){
   PKB={key,target,idx,list,last:document.activeElement};
   document.getElementById('pickerTitle').textContent=`BALING · ${B_JA[target]}${target==='open'||target==='rebale'?' #'+(idx+1):''} の写真を選ぶ`;
   const typ={goods_yard:'全景',inspector:'検査員',open_bale:'開梱',rebale:'再梱包',other:'その他'};
-  document.getElementById('pickerGrid').innerHTML=list.map((p,i)=>`<div tabindex="0" role="button" onclick="pickBalingPhoto(${i})" onkeydown="if(event.key==='Enter')pickBalingPhoto(${i})"><img src="${imgSrc(p)}" alt="${esc(p.name)}"><span>${esc(p.name)}${p.type?' · '+(typ[p.type]||p.type):''}${p.zip?' · '+(p.zip==='press'?'プレス':'バラ'):''}</span></div>`).join('')||'<span class="hint">写真がありません</span>';
+  document.getElementById('pickerGrid').innerHTML=`<label class="btn btn-ghost btn-sm" style="cursor:pointer;align-self:center;">＋ PC の写真を追加<input type="file" accept="image/*" multiple style="display:none" onchange="addLocalBalingPhotos(this.files)"></label>`+
+    (list.map((p,i)=>`<div tabindex="0" role="button" onclick="pickBalingPhoto(${i})" onkeydown="if(event.key==='Enter')pickBalingPhoto(${i})"><img src="${imgSrc(p)}" alt="${esc(p.name)}"><span>${p.local?'PC · ':''}${esc(p.name)}${p.type?' · '+(typ[p.type]||p.type):''}${p.zip?' · '+(p.zip==='press'?'プレス':'バラ'):''}</span></div>`).join('')||'<span class="hint">写真がありません — PC の写真を追加できます</span>');
   const pk=document.getElementById('picker');pk.classList.add('on');
   const first=pk.querySelector('.picker-grid div');if(first)first.focus();
 }
@@ -1133,6 +1249,45 @@ function addPair(key){
   openBalingPicker(key,'open',B.pairs.length-1);
 }
 function removePair(key,i){const j=jobOf(key);if(!j)return;j.baling.pairs.splice(i,1);recheckBaling(j);afterEdit(j);}
+/* ── v15.9: BALING を 未完成 のまま作る ── */
+function balingIncomplete(j){const B=j.baling;return !!(B&&(Object.keys(B.short||{}).length||!B.goods.length||!B.insp.length||!B.pairs.some(x=>x.open&&x.rebale)));}
+/* 検査数ぶんの組の枠を作る: 組になったもの → 残りの再梱包 · 開梱を順に (無いところは空欄) */
+function draftPairs(B){
+  const need=B.need&&Object.keys(B.need).length?B.need:{'':Math.max(B.pairs.length,1)};
+  const items=Object.keys(need),one=items.length===1,used=new Set(),out=[];
+  B.pairs.forEach(x=>{if(x.open)used.add(x.open);if(x.rebale)used.add(x.rebale);});
+  for(const it of items){
+    const mine=B.pairs.filter(x=>one||x.item===it);
+    mine.forEach(x=>out.push(x));
+    const left=t=>B.photos.filter(p=>p.type===t&&!used.has(p)&&(one||p.item===it)).sort(byName);
+    const opens=left('open_bale'),rebs=left('rebale');
+    for(let k=mine.length;k<need[it];k++){const x={open:opens.shift()||null,rebale:rebs.shift()||null,item:it};if(x.open)used.add(x.open);if(x.rebale)used.add(x.rebale);out.push(x);}
+  }
+  const tmp={pairs:out,seqByItem:B.seqByItem,dates:B.dates};assignPairDates(tmp);
+  return out;
+}
+function forceBaling(key){
+  const j=jobOf(key);if(!j)return;
+  j.forceBaling=true;
+  j.baling.pairs=draftPairs(j.baling);   /* 検査数ぶんの枠を画面にも出す (空欄はクリックで選べる) */
+  recheckBaling(j);
+  j.issues.filter(i=>i.kind==='b_goods'||i.kind==='b_insp').forEach(i=>{i.ack=true;});
+  addIssue(j,'yellow','BALING は未完成のまま作成 — 空欄の写真は担当者が Word で入れてください');
+  afterEdit(j);
+}
+/* ── v15.9: PC の写真を BALING の候補に足す (C-01 が受け取れなかった写真を担当者が補う) ── */
+async function addLocalBalingPhotos(files){
+  if(!PKB||!files||!files.length)return;
+  const j=jobOf(PKB.key),B=j.baling;
+  for(const f of files){
+    if(!/^image\//.test(f.type||'')&&!IMG_RE.test(f.name))continue;
+    const b64=await blobToB64(f);
+    const p={id:'local:'+f.name+':'+f.size,name:f.name,setName:'PC',thumb:'',item:'',zip:'',local:true,b64,hasDate:null};
+    try{p.ai=await shrinkB64(b64);}catch(e){p.ai=b64;}
+    if(!B.photos.some(x=>x.id===p.id))B.photos.push(p);
+  }
+  const {key,target,idx}=PKB;closePicker();openBalingPicker(key,target,idx);
+}
 /* ── v15.7: 検査書類を選んで、この件だけ作り直す ── */
 function chooseDoc(key,id,name){if(!id)return;S.forcedDoc=S.forcedDoc||{};S.forcedDoc[key]={id,name};return rerunJob(key);}
 function chooseDocFile(key,file){if(!file)return;S.forcedDoc=S.forcedDoc||{};S.forcedDoc[key]={file,name:file.name};return rerunJob(key);}
@@ -1182,6 +1337,16 @@ async function buildReports(job){
       for(const p of B.insp)ins.push(await finalB64(p,p.date,p.hasDate));
       S.classifiedBaling={goods_yards:g,inspectors:ins,pairs,rebales:[],open_bales:[]};
       out.push({buf:buildBalingDocx(),name:name+'_BALING.docx',label:'BALING'});
+    }else if(job.forceBaling){
+      /* v15.9: 写真が足りなくても 未完成 のまま作る (空欄は担当者が Word で直す) — 形님 2026-12-01
+         「없으면 없는 대로 일단 만들어져서 담당자가 수정을 하던 할 텐데 … 원천 봉쇄는 문제」 */
+      const pairs=[];
+      for(const x of draftPairs(B))pairs.push({open:x.open?await finalB64(x.open,x.date,x.open.hasDate):null,rebale:x.rebale?await finalB64(x.rebale,x.date,x.rebale.hasDate):null});
+      const g=[],ins=[];
+      for(const p of B.goods)g.push(await finalB64(p,p.date,p.hasDate));
+      for(const p of B.insp)ins.push(await finalB64(p,p.date,p.hasDate));
+      S.classifiedBaling={goods_yards:g,inspectors:ins,pairs,rebales:[],open_bales:[]};
+      out.push({buf:buildBalingDocx(),name:name+'_BALING_未完成.docx',label:'BALING (未完成)'});
     }
     (job.built||[]).forEach(d=>{try{URL.revokeObjectURL(d.url);}catch(e){}});
     job.built=out.map(d=>({name:d.name,label:d.label,size:d.buf.length,url:URL.createObjectURL(new Blob([d.buf],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}))}));
@@ -1261,8 +1426,8 @@ function startTool(){
 LEENAI.init({
   sys:'C-02',
   name:'COTECNAレポートツール',
-  version:'15.7',
-  date:'2026-11-30',
+  version:'15.10',
+  date:'2026-12-01',
   desc:'COMPASS・COTECNA 検査書類・SharePoint の写真から COTECNA 検査レポート (VAN・BALING) を作成します',
   onReady:startTool,
 });

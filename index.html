@@ -224,8 +224,9 @@ body{min-height:100vh;font-size:13px;}
 </div>
 
 <script>
-/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.10 (2026-12-01)
+/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.11 (2026-12-01)
    v15.1: VAN 写真をセル幅に収める (1 ページ 6 枚) · BALING の日付 = その組を検査した CT の作業日 (CHECK LIST の Checked 順)
+   v15.11: 業者がファイル名で付けた区分を守る — FUJI「梱包」= ヤード · 「バラ」「ベーラー」= 開梱 · 「検査員」(v14.1 の FUJI 規則 · ベーラーは D5) · KANEKO も同じ仕組み
    v15.10: 形님と 1 項目ずつ決めた内容 (2026-12-01) —
           BALING 検査員 = 検査員が主役 · 背景が古紙/ベール (遠くの小さな人 · コンテナ前は除く) · 紙が VO-Partial と合う写真を優先して最初の 1 枚 (決定 1 · 2-A)
           AI の答えの照合は ID で · ファイル名はゆるく (v15.8 の KANEKO · FUJI 回帰の修正)
@@ -743,11 +744,22 @@ function balingPrompt(items){
 ③ 塊の形がまったく無く紙が散らばっているだけ、袋に入っているだけでプレスされていない、または圧縮機(ベーラー)が写っていて中に古紙が散らばって見える写真は open_bale。
 ④ 書類・計量票・機械だけ・その他は other。
 業者区分: 「プレス」= 再梱包とヤード全景の側 (open_bale にしない) · 「バラ」= 開梱と検査員の側 (rebale · goods_yard にしない)。「なし」は区分なし。
-ファイル名に「検査済み」(rebale) ·「開梱」(open_bale) ·「ヤード」(goods_yard) ·「検査員」(inspector) があれば、写真と明らかに違う場合を除きそれに従う。
+ファイル名に業者の区分があればそれに従う: KANEKO「検査済み」(rebale) ·「開梱」(open_bale) ·「ヤード」(goods_yard) ·「検査員」(inspector) / FUJI「梱包」(goods_yard) ·「バラ」(open_bale) ·「ベーラー」(open_bale) ·「検査員」(inspector)。
 品目(grade)の候補: ${items.length?items.join(' / '):'不明'}。ファイル名・フォルダ名の手がかり(例 OMG, BBC, (OCC))や写真から分かれば入れ、分からなければ null。
 has_date: 写真に撮影日付の文字が写っているか。sharp: 写真の鮮明さ 1〜5。board: inspector の写真で人が持っている紙の文字 (例 "X.13.100202-P10")、無ければ null。
 必ず全部の写真について 1 行ずつ、ID とファイル名を写して返す。JSON 配列だけを返す:
 [{"id":"F01","file":"RIMG6385.JPG","type":"goods_yard|inspector|open_bale|rebale|other","item":"OMG","has_date":true,"sharp":4,"board":null}]`;
+}
+/* v15.11: 業者がファイル名で付けた区分 (v14.1 の KANEKO 規則 1599〜1636 行 · FUJI 規則 1803〜1845 行 と同じ)
+   FUJI の「ベーラー」は v14.1 では捨てていたが、形님 決定 D5 (圧縮機の中に古紙が散らばる写真も open_bale) に従う */
+function nameKind(name){
+  const n=String(name||'').normalize('NFKC');
+  if(/コンテナ/.test(n))return '';   /* VAN 用の写真名 (例 コンテナ全閉_検査員) は BALING の区分にしない */
+  if(/検査員/.test(n))return 'inspector';
+  if(/検査済/.test(n))return 'rebale';
+  if(/開梱|バラ|ベーラー/.test(n))return 'open_bale';
+  if(/ヤード|梱包/.test(n))return 'goods_yard';
+  return '';
 }
 function zipJa(z){return z==='press'?'プレス':z==='bara'?'バラ':'なし';}
 function balingContent(part,text){
@@ -1049,6 +1061,9 @@ async function prepareBaling(job,row,cotItems,kinds,docDates){
 /* 業者区分を守る — プレス = 再梱包かヤード全景 · バラ = 開梱か検査員 */
 function enforceZip(B){
   B.photos.forEach(p=>{
+    /* v15.11: 業者のファイル名の区分を守る (FUJI NA2610-14 P24: 「梱包」= ヤード全景 2 枚を AI が再梱包にしていた) */
+    const k=/^[A-Z]{4}\d{7}$/.test(p.setName||'')?'':nameKind(p.name);   /* BALING セットの写真だけ (CT フォルダから来た写真は AI の判定のまま) */
+    if(k&&p.type&&p.type!=='other'&&!p.unsure)p.type=k;
     if(p.zip==='press'&&p.type==='open_bale')p.type='rebale';
     if(p.zip==='bara'&&(p.type==='rebale'||p.type==='goods_yard'))p.type='open_bale';
   });
@@ -1426,7 +1441,7 @@ function startTool(){
 LEENAI.init({
   sys:'C-02',
   name:'COTECNAレポートツール',
-  version:'15.10',
+  version:'15.11',
   date:'2026-12-01',
   desc:'COMPASS・COTECNA 検査書類・SharePoint の写真から COTECNA 検査レポート (VAN・BALING) を作成します',
   onReady:startTool,

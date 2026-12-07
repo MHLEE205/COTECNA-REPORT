@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://mhlee205.github.io/LEENAI_COMMON/v1/leenai-common.css">
+<script src="https://mhlee205.github.io/LEENAI_COMMON/v1/leenai-common.js"></script>
+<style>
+  .k-main { max-width: 1280px; margin: 0 auto; padding: 16px; }
+  .k-card { background: var(--read); border: 1px solid var(--border, rgba(127,127,127,.25)); border-radius: 8px; padding: 14px 16px; margin-bottom: 14px; color: var(--text); }
+  .k-card h2 { font-size: 14px; margin: 0 0 10px; color: var(--text); }
+  .k-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .k-row input { background: var(--read); color: var(--text); border: 1px solid var(--text3); border-radius: 6px; padding: 7px 10px; font-size: 14px; width: 200px; font-family: Consolas, monospace; }
+  .k-btn { background: var(--accent-btn); color: #fff; border: 0; border-radius: 6px; padding: 8px 16px; font-size: 13px; cursor: pointer; }
+  .k-btn:hover { filter: brightness(1.1); }
+  .k-btn2 { background: transparent; color: var(--accent); border: 1px solid var(--accent); border-radius: 5px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+  .k-head { margin-top: 10px; font-size: 13px; color: var(--text2); }
+  .k-note { font-size: 12px; color: var(--text2); line-height: 1.6; }
+  table.k-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.k-tbl th { background: var(--frame); color: var(--text); font-weight: 700; text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--text3); white-space: nowrap; }
+  table.k-tbl td { padding: 7px 8px; border-bottom: 1px solid rgba(127,127,127,.2); vertical-align: top; }
+  table.k-tbl td.c { text-align: center; }
+  table.k-tbl tr.bad td { opacity: .85; }
+  table.k-tbl tr.det td { background: var(--frame); }
+  .sub { color: var(--text2); font-size: 12px; }
+  .mono { font-family: Consolas, monospace; }
+  .ok { color: var(--ok); font-weight: 700; }
+  .no { color: var(--text3); }
+  .err { color: var(--danger); }
+  .badge { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 9px; border: 1px solid var(--warn); color: var(--warn); }
+  table.kv { border-collapse: collapse; font-size: 12px; margin-top: 6px; }
+  table.kv th { text-align: left; color: var(--text2); font-weight: 600; padding: 3px 12px 3px 0; white-space: nowrap; vertical-align: top; }
+  table.kv td { padding: 3px 0; color: var(--text); }
+  #k-log { max-height: 180px; overflow: auto; font-size: 12px; font-family: Consolas, monospace; }
+  #k-log .ok { font-weight: 400; }
+</style>
+</head>
+<body>
+<div id="app" style="display:none">
+<!-- ln-header は LEENAI が挿入 -->
+<div class="k-main">
+  <div class="k-card">
+    <h2>① IV 番号</h2>
+    <div class="k-row">
+      <input id="k-iv" placeholder="例 NA2611-09" autocomplete="off">
+      <button class="k-btn" onclick="loadIv()">読み込み</button>
+      <span class="k-note">COMPASS から作業場所 (= Partial) ごとに分け、書類フォルダと申請状態を表示します。COMPASS・KSO には書き込みません。</span>
+    </div>
+    <div class="k-head" id="k-head"></div>
+  </div>
+  <div class="k-card">
+    <h2>② 作業場所ごとの書類と申請状態</h2>
+    <table class="k-tbl">
+      <thead><tr><th></th><th>作業場所</th><th>本数</th><th>検査日・時間</th><th>保存先</th><th>IV</th><th>PL</th><th>ESL</th><th>写真</th><th>KSO 申請</th><th></th></tr></thead>
+      <tbody id="k-rows"><tr><td colspan="11" class="sub">IV 番号を読み込んでください</td></tr></tbody>
+    </table>
+    <div class="k-row" style="margin-top:12px">
+      <button class="k-btn" onclick="makeDocs()">選んだ作業場所の書類を作成 (IV・PL・ESL)</button>
+      <button class="k-btn2" onclick="loadIv(true)">状態を更新</button>
+    </div>
+    <div class="k-note" style="margin-top:10px">
+      書類はフォルダ (買主 / 契約番号(VO) / IV / 作業場所) に保存します。無いフォルダは作ります。<br>
+      写真 ZIP がフォルダに無ければ、書類と一緒に品目ごとの写真見本 (バラ) をコピーします。KSO 申請はパソコンの <b>「2_KSO申請」</b> で行います (KSO の新規作成・入力・アップロードはブラウザからはできないため)。申請の進み具合はこの表に出ます。
+    </div>
+  </div>
+  <div class="k-card">
+    <h2>記録</h2>
+    <div id="k-log"><span class="sub">—</span></div>
+  </div>
+</div>
+</div>
+<script>
+/* ── 最小 PDF 作成 (外部ライブラリなし) — P3 (Python reportlab) と同じ座標で IV・PL・ESL を作る ──
+   座標: 左上原点・pt。y は文字の上端 (Python 版 Doc と同じ)。
+   フォント: PDF 標準の Helvetica 4 種 + ZapfDingbats (「✦」用)。画像: PNG を canvas で RGB + アルファに分けて埋め込む */
+const KsoPdf = (() => {
+  const W_REG = [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
+  const W_BOLD = [278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,389,280,389,584];
+  const WINANSI = {'‘':0x91,'’':0x92,'“':0x93,'”':0x94,'–':0x96,'—':0x97,' ':0x20};
+
+  /* 文字 → WinAnsi の 1 バイト。対応しない文字は「?」 (書類はすべて英数字の想定) */
+  function toAnsi(s) {
+    let out = '';
+    for (const ch of String(s ?? '')) {
+      const c = ch.codePointAt(0);
+      if (c >= 0x20 && c <= 0x7e) out += ch;
+      else if (WINANSI[ch] !== undefined) out += String.fromCharCode(WINANSI[ch]);
+      else if (c >= 0xa0 && c <= 0xff) out += ch;
+      else out += '?';
+    }
+    return out;
+  }
+  function width(s, size, bold) {
+    const tbl = bold ? W_BOLD : W_REG;
+    let w = 0;
+    for (const ch of toAnsi(s)) {
+      const c = ch.charCodeAt(0);
+      w += (c >= 32 && c <= 126) ? tbl[c - 32] : 556;
+    }
+    return w * size / 1000;
+  }
+  function esc(s) { return toAnsi(s).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)'); }
+  const n2 = v => (Math.round(v * 100) / 100).toString();
+
+  async function deflate(bytes) {
+    const cs = new CompressionStream('deflate');            // zlib 形式 = PDF の FlateDecode
+    const stream = new Blob([bytes]).stream().pipeThrough(cs);
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+
+  /* PNG (Blob/ArrayBuffer) → {w, h, rgb, alpha} — ブラウザの canvas を使う */
+  async function decodeImage(data) {
+    const blob = data instanceof Blob ? data : new Blob([data]);
+    const bmp = await createImageBitmap(blob);
+    const cv = document.createElement('canvas');
+    cv.width = bmp.width; cv.height = bmp.height;
+    const cx = cv.getContext('2d');
+    cx.drawImage(bmp, 0, 0);
+    const px = cx.getImageData(0, 0, bmp.width, bmp.height).data;
+    const n = bmp.width * bmp.height, rgb = new Uint8Array(n * 3), alpha = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      rgb[i * 3] = px[i * 4]; rgb[i * 3 + 1] = px[i * 4 + 1]; rgb[i * 3 + 2] = px[i * 4 + 2]; alpha[i] = px[i * 4 + 3];
+    }
+    return { w: bmp.width, h: bmp.height, rgb, alpha };
+  }
+
+  class Doc {
+    constructor(w = 595.28, h = 841.89, title = '') {
+      this.w = w; this.h = h; this.ops = []; this.images = []; this.title = title;
+    }
+    font(bold, italic) { return bold && italic ? 'F4' : bold ? 'F2' : italic ? 'F3' : 'F1'; }
+    t(x, y, size, text, o = {}) {
+      const s = String(text ?? '');
+      if (!s) return;
+      const tw = width(s, size, o.bold);
+      let xx = x;
+      if (o.align === 'right') xx = x + (o.w || 0) - tw;
+      else if (o.align === 'center') xx = x + (o.w || 0) / 2 - tw / 2;
+      const yy = this.h - y - size * 0.85;
+      this.ops.push(`BT /${this.font(o.bold, o.italic)} ${n2(size)} Tf ${n2(xx)} ${n2(yy)} Td (${esc(s)}) Tj ET`);
+    }
+    /* 幅 w で改行。使った行数を返す (Python 版 wrap と同じ規則) */
+    wrap(x, y, size, text, w, lead = null, o = {}) {
+      const lines = [];
+      for (const para of String(text ?? '').split('\n')) {
+        let cur = '';
+        for (const word of para.split(' ')) {
+          const nxt = cur ? cur + ' ' + word : word;
+          if (width(nxt, size, o.bold) <= w || !cur) cur = nxt;
+          else { lines.push(cur); cur = word; }
+        }
+        lines.push(cur);
+      }
+      lines.forEach((ln, i) => this.t(x, y + i * (lead || size * 1.2), size, ln, o));
+      return lines.length;
+    }
+    ln(x, y, w, h) {
+      const hh = Math.max(h, 0.4);
+      this.ops.push(`${n2(x)} ${n2(this.h - y - hh)} ${n2(w)} ${n2(hh)} re f`);
+    }
+    /* 画像 (decodeImage の結果)。枠 (w × h) に縦横比を保って左下合わせ — reportlab の preserveAspectRatio + anchor sw と同じ */
+    img(im, x, y, w, h) {
+      if (!im) return;
+      const sc = Math.min(w / im.w, h / im.h), dw = im.w * sc, dh = im.h * sc;
+      const name = 'Im' + (this.images.length + 1);
+      this.images.push({ name, im });
+      this.ops.push(`q ${n2(dw)} 0 0 ${n2(dh)} ${n2(x)} ${n2(this.h - y - h)} cm /${name} Do Q`);
+    }
+    footer(x, y, text) {
+      const yy = this.h - y - 5;
+      const rest = String(text).replace(/^✦\s*/, '');
+      this.ops.push(`BT /F5 6 Tf ${n2(x)} ${n2(yy)} Td (F) Tj ET`);           // ZapfDingbats の F = ✦
+      this.ops.push(`BT /F1 6 Tf ${n2(x + 7)} ${n2(yy)} Td (${esc(rest)}) Tj ET`);
+    }
+    async bytes() {
+      const enc = s => { const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i) & 0xff; return b; };
+      const objs = [];                         // [番号] = Uint8Array[]
+      const add = parts => { objs.push(parts); return objs.length; };
+      const content = await deflate(enc(this.ops.join('\n')));
+      const fonts = { F1: 'Helvetica', F2: 'Helvetica-Bold', F3: 'Helvetica-Oblique', F4: 'Helvetica-BoldOblique' };
+      const fontRef = {};
+      for (const [k, base] of Object.entries(fonts))
+        fontRef[k] = add([enc(`<< /Type /Font /Subtype /Type1 /BaseFont /${base} /Encoding /WinAnsiEncoding >>`)]);
+      fontRef.F5 = add([enc('<< /Type /Font /Subtype /Type1 /BaseFont /ZapfDingbats >>')]);
+      const imgRef = {};
+      for (const { name, im } of this.images) {
+        const a = await deflate(im.alpha), c = await deflate(im.rgb);
+        const sm = add([enc(`<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length ${a.length} >>\nstream\n`), a, enc('\nendstream')]);
+        imgRef[name] = add([enc(`<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /SMask ${sm} 0 R /Filter /FlateDecode /Length ${c.length} >>\nstream\n`), c, enc('\nendstream')]);
+      }
+      const cRef = add([enc(`<< /Filter /FlateDecode /Length ${content.length} >>\nstream\n`), content, enc('\nendstream')]);
+      const res = `<< /Font << ${Object.entries(fontRef).map(([k, r]) => `/${k} ${r} 0 R`).join(' ')} >>`
+        + (this.images.length ? ` /XObject << ${Object.entries(imgRef).map(([k, r]) => `/${k} ${r} 0 R`).join(' ')} >>` : '') + ' >>';
+      const pagesNo = objs.length + 2;
+      const pageRef = add([enc(`<< /Type /Page /Parent ${pagesNo} 0 R /MediaBox [0 0 ${n2(this.w)} ${n2(this.h)}] /Resources ${res} /Contents ${cRef} 0 R >>`)]);
+      add([enc(`<< /Type /Pages /Kids [${pageRef} 0 R] /Count 1 >>`)]);
+      const catRef = add([enc(`<< /Type /Catalog /Pages ${pagesNo} 0 R >>`)]);
+      const infoRef = add([enc(`<< /Title (${esc(this.title)}) /Producer (LEENAI C-02 KSO) /Author (Powered by LEENAI Automation System) >>`)]);
+      const chunks = [enc('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n')];
+      let pos = chunks[0].length;
+      const offs = [];
+      objs.forEach((parts, i) => {
+        offs.push(pos);
+        const head = enc(`${i + 1} 0 obj\n`), tail = enc('\nendobj\n');
+        chunks.push(head, ...parts, tail);
+        pos += head.length + parts.reduce((s, p) => s + p.length, 0) + tail.length;
+      });
+      const xref = ['xref', `0 ${objs.length + 1}`, '0000000000 65535 f '].concat(offs.map(o => String(o).padStart(10, '0') + ' 00000 n ')).join('\n');
+      chunks.push(enc(`${xref}\ntrailer\n<< /Size ${objs.length + 1} /Root ${catRef} 0 R /Info ${infoRef} 0 R >>\nstartxref\n${pos}\n%%EOF\n`));
+      const total = chunks.reduce((s, c) => s + c.length, 0), out = new Uint8Array(total);
+      let p = 0; for (const c of chunks) { out.set(c, p); p += c.length; }
+      return out;
+    }
+  }
+  return { Doc, width, decodeImage, toAnsi };
+})();
+
+/* ── KSO 申請書類 (PROFORMA IV・PL・ESL): 値の組み立て + 版面 ──
+   Python 版 kso_p3_docs.py v0.1.4 と同じ規則・同じ座標。機密値はコードに書かない (マスタと COMPASS から) */
+const KsoDocs = (() => {
+  const norm = s => String(s ?? '').replace(/\s+/g, ' ').trim().toUpperCase();
+  const fmtN = (v, d = 2) => Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const fmtAmt = v => Math.abs(v - Math.round(v)) < 1e-9 ? fmtN(v, 0) : fmtN(v, 2);
+  const r2 = v => Math.round(v * 100) / 100;
+
+  /* 保険料 = 合計 × 付保割合 × 料率。0.5 の判定がずれないよう 1e-6 単位の整数で計算してから端数処理 */
+  function insurance(total, st) {
+    const ratio = Number(st.insurance_cover_ratio || 1), rate = Number(st.insurance_rate || 0);
+    const v = Math.round(total * ratio * rate * 1e6) / 1e6;
+    const mode = st.insurance_rounding || 'round';
+    if (mode === 'floor') return Math.floor(v + 1e-9);
+    if (mode === 'ceil') return Math.ceil(v - 1e-9);
+    return Math.floor(v + 0.5 + 1e-9);
+  }
+
+  function sizeLabel(type, st) {
+    const map = Object.fromEntries(String(st.container_size_map || '').split(';').filter(x => x.includes('=')).map(x => x.split('=')));
+    const lab = map[String(type || '').slice(0, 2)] || st.container_size_default || '';
+    const m = /(\d+)/.exec(lab);
+    return m ? `${m[1]}'` : '?';
+  }
+
+  /* 販売明細 → 品名 (同じ明細が複数 S/I にあれば最後に更新されたもの) */
+  function productNames(x) {
+    const best = {};
+    for (const rows of Object.values(x.si_details)) for (const r of rows) {
+      const sd = r._crcf9_sale_detail_id_value;
+      if (!sd || !String(r.crcf9_productname || '').trim()) continue;
+      if (!best[sd] || (r.modifiedon || '') > (best[sd].modifiedon || '')) best[sd] = r;
+    }
+    return Object.fromEntries(Object.entries(best).map(([k, v]) => [k, v.crcf9_productname.trim()]));
+  }
+
+  /* 1 Partial 分の値と、止める理由 (probs) */
+  function buildValues(M, d, x, part, staffMail, today = new Date()) {
+    const st = M.settings, probs = [];
+    const decl = M.declarant.find(r => norm(r.staff_mail) === norm(staffMail));
+    if (!decl) probs.push(`kso_declarant に ${staffMail} がありません`);
+    const signer = String(decl?.doc_signer_name || '').trim();
+    if (decl && !signer) probs.push('kso_declarant の doc_signer_name (書類の署名者名) が空です');
+    const wantSino = String(st.doc_si_sino || '').trim();
+    const si = (wantSino && x.si.find(s => String(s.crcf9_sino) === wantSino)) || x.si[0] || {};
+    if (!x.si.length) probs.push('S/I がありません');
+    let cut = null;
+    try { cut = st.doc_name_strip_regex ? new RegExp(st.doc_name_strip_regex, 'i') : null; } catch (e) { probs.push('settings doc_name_strip_regex が正規表現として不正'); }
+    const names = Object.fromEntries(Object.entries(productNames(x)).map(([k, n]) => [k, cut ? n.replace(cut, '').trim() : n]));
+    const terms = String(si.cr49f_payment_terms || x.terms || '').trim();
+    const isCif = String(x.terms || terms).toUpperCase().startsWith('CIF');
+    const estB = Number(st.est_bales_per_ct || 0), estMt = Number(st.est_mt_per_ct || 0);
+    if (!estB || !estMt) probs.push('settings の est_bales_per_ct / est_mt_per_ct が空です');
+    const items = {}, rows = [];
+    for (const c of part.containers) {
+      const sd = c.sale_detail;
+      if (!sd) { probs.push(`コンテナ (${c.item}) に販売明細がありません`); continue; }
+      items[sd] = items[sd] || { sd, name: names[sd] || '', count: 0, price: (x.sale_details[sd] || {}).cr49f_price };
+      items[sd].count++;
+      rows.push({ sd, type: c.type || '' });
+    }
+    const eslMap = {};
+    for (const r of M.esl_item) eslMap[norm(r.buyer) + '|' + norm(r.item_code)] = String(r.esl_description || '').trim();
+    for (const it of Object.values(items)) {
+      if (!it.name) probs.push(`販売明細 ${it.sd.slice(0, 8)} の品名が S/I にありません`);
+      if (!it.price) probs.push(`${it.name || it.sd.slice(0, 8)}: 単価 (USD) がありません (円建ては未対応)`);
+      it.bales = Math.round(estB * it.count);
+      it.weight = Math.round(estMt * it.count * 1000) / 1000;
+      it.amount = r2(it.weight * Number(it.price || 0));
+      const code = x.sd_item[it.sd] || '';
+      it.esl_name = eslMap[norm(x.buyer_code) + '|' + norm(code)] || '';
+      if (!it.esl_name) probs.push(`kso_esl_item に 買主 ${x.buyer_code || '?'} × 品目 ${code || '?'} の ESL 品名がありません (マスター入力必要)`);
+    }
+    if (!x.buyer_name) probs.push('COMPASS 買主の正式名 (cr49f_buyer_name) がありません');
+    const n = rows.length, list = Object.values(items);
+    const total = r2(list.reduce((s, i) => s + i.amount, 0));
+    if (x.cost_per_van == null) probs.push('Booking に運賃 (carrier cost) がありません');
+    const freight = r2(Number(x.cost_per_van || 0) * n);
+    if (isCif && !Number(st.insurance_rate || 0)) probs.push('settings の insurance_rate が空です');
+    const ins = isCif ? insurance(total, st) : 0;
+    const fob = r2(total - freight - ins);
+    const sizes = {};
+    for (const r of rows) { const k = sizeLabel(r.type, st); sizes[k] = (sizes[k] || 0) + 1; }
+    const pod = String(st.doc_pod_fields || '1').split(',').map(k => si[`crcf9_place_of_delivery_${k.trim()}`]).filter(Boolean).join(' / ');
+    const ymd = dt => `${dt.getFullYear()}/${String(dt.getMonth() + 1).padStart(2, '0')}/${String(dt.getDate()).padStart(2, '0')}`;
+    const v = {
+      iv: d.iv, date: ymd(today), contract_no: si.crcf9_po_vo || x.sale_contract_no,
+      buyer: si.crcf9_notify_party || '', buyer_addr: si.crcf9_address || '', buyer_tel: si.crcf9_tel || '', buyer_fax: si.crcf9_fax || '',
+      trade_term: terms, lc_no: si.cr49f_lc_no || '', ship_mark: si.crcf9_shipping_mark || 'NO MARK', pay_term: si.crcf9_payment_deadline || '',
+      vessel: d.vessel || '', etd: (d.etd || '').replace(/-/g, '/'), eta: (d.eta || '').replace(/-/g, '/'),
+      pol: d.pol ? `${d.pol}, JAPAN` : '', pol_raw: d.pol || '', pod, sizes, ct_count: n, items: list, rows,
+      total_bales: list.reduce((s, i) => s + i.bales, 0), total_weight: Math.round(list.reduce((s, i) => s + i.weight, 0) * 1000) / 1000,
+      total, freight, insurance: ins, fob, is_cif: isCif, signer, title: decl?.job_title_en || '', signature: decl?.signature_image || '',
+      vo: d.compass_vo.length === 1 ? d.compass_vo[0] : '', esl_importer: x.buyer_name || '', sale_contract_no: x.sale_contract_no || '',
+    };
+    if (d.compass_vo.length !== 1) probs.push(`COMPASS S/I の VO 番号が 1 つに決まりません (${d.compass_vo.join(', ') || 'なし'}) — ESL に必要`);
+    for (const k of ['buyer', 'trade_term', 'pay_term', 'vessel', 'etd', 'pol', 'pod', 'contract_no'])
+      if (!v[k]) probs.push(`${k} が COMPASS にありません`);
+    return { v, probs };
+  }
+
+  /* ── 版面 ── */
+  const IV_HEADER_LINES = [[17.01, 33.62, 569.77, 0.72], [17.01, 103.23, 337.99, 0.72], [17.01, 204.41, 337.99, 0.72],
+    [17.01, 239.57, 337.99, 0.72], [354.99, 34.34, 0.72, 223.89], [355.71, 75.24, 231.06, 0.72],
+    [355.71, 103.23, 231.06, 0.72], [355.71, 147.0, 231.06, 0.72], [355.71, 190.05, 231.06, 0.72], [17.01, 257.51, 569.77, 0.72]];
+
+  function header(doc, st, v, title, img) {
+    doc.img(img.logo, 17.0, 6.0, 118.0, 24.0);
+    doc.t(300, 22.0, 11.5, title, { bold: true, italic: true, align: 'right', w: 286 });
+    const VX = 67.5;
+    doc.t(17.0, 35.5, 8.6, 'Seller', { bold: true });
+    doc.t(20.4, 45.9, 8.6, '/ Exporter', { bold: true });
+    doc.t(VX, 41.2, 8.6, st.company_name || '');
+    doc.t(VX, 53.7, 8.6, st.company_address_1 || '');
+    doc.t(VX, 64.0, 8.6, st.company_address_2 || '');
+    doc.t(VX, 90.1, 8.6, st.company_phone_line || '');
+    doc.t(213.3, 90.1, 8.6, st.company_fax_line || '');
+    doc.t(17.0, 110.5, 8.6, 'Buyer', { bold: true });
+    doc.t(20.4, 120.8, 8.6, '/ Importer', { bold: true });
+    doc.t(VX, 106.9, 8.6, v.buyer);
+    doc.wrap(VX, 131.3, 8.6, v.buyer_addr, 286);
+    const lab = (s, p) => (!s || /TEL|FAX/i.test(s)) ? s : p + s;
+    doc.t(VX, 193.0, 8.6, lab(v.buyer_tel, 'TEL: '));
+    doc.t(213.3, 193.0, 8.6, lab(v.buyer_fax, 'FAX: '));
+    doc.t(17.0, 207.0, 8.6, 'Trade Term', { bold: true });
+    doc.wrap(70.0, 208.5, 6.6, v.trade_term, 280);
+    doc.t(17.0, 243.8, 8.6, 'L/C No.', { bold: true });
+    doc.t(VX, 244.3, 8.6, v.lc_no);
+    doc.t(17.0, 261.3, 8.6, 'Shipping Mark', { bold: true });
+    doc.t(88.0, 261.3, 8.6, v.ship_mark);
+    const LX = 357.1, RX = 420, RW = 163.4;
+    for (const [l, y, val, size] of [['Date', 36.1, v.date, 8.6], ['Invoice No', 49.7, v.iv, 8.6], ['Contract No', 63.4, v.contract_no, 8.6],
+      ['Payment Term', 84.5, v.pay_term, 7.2], ['Shipped per', 107.5, v.vessel, 8.6], ['B/L No.', 129.0, '', 8.6],
+      ['On or about', 151.3, v.etd, 8.6], ['ETA', 172.4, v.eta, 8.6], ['From', 194.3, v.pol, 8.6]]) {
+      doc.t(LX, y, 8.6, l, { bold: true });
+      doc.t(RX, y + (size < 8 ? 1.3 : 0), size, val, { align: 'right', w: RW });
+    }
+    doc.t(LX, 237.4, 8.6, 'To', { bold: true });
+    doc.t(380, 237.4, 8.6, v.pod, { align: 'right', w: 203.4 });
+    for (const l of IV_HEADER_LINES) doc.ln(...l);
+  }
+  function grid(doc, cols, top, headH, rowH, n) {
+    const w = cols[cols.length - 1] - cols[0];
+    doc.ln(cols[0], top, w, 0.6); doc.ln(cols[0], top + headH, w, 0.6);
+    for (let i = 1; i <= n; i++) doc.ln(cols[0], top + headH + i * rowH, w, 0.6);
+    for (const x of cols) doc.ln(x, top, 0.6, headH + n * rowH);
+  }
+  const sizeText = (v, sep) => Object.entries(v.sizes).sort((a, b) => b[0].localeCompare(a[0])).map(([k, n]) => `${k} ${sep} ${n}`).join(', ');
+  function footerSign(doc, st, v, yName = 789.9) {
+    doc.t(372.9, 736.8, 8.6, st.company_name || '');
+    doc.ln(371.5, 785.0, 215.3, 1.4);
+    doc.t(372.9, yName, 8.6, v.signer);
+  }
+
+  function makeIV(st, v, img, FOOTER) {
+    const doc = new KsoPdf.Doc(595.28, 841.89, `${v.iv}_IV`);
+    header(doc, st, v, 'PROFORMA INVOICE', img);
+    doc.t(486, 262.0, 8.6, sizeText(v, 'X'), { align: 'right', w: 100 });
+    const TOP = 272.94, HEAD = 27.0, ROWH = 20.09;
+    for (const [l, x, y] of [['DESCRIPTION OF GOODS', 115.2, 283.9], ['Bales', 320.8, 283.9], ['Weight', 377.8, 279.3], ['(MT)', 382.8, 288.5],
+      ['Unit Price', 445.9, 279.3], ['(US$/MT)', 446.1, 288.5], [v.is_cif ? 'CIF Amount' : 'CFR Amount', 522.4, 279.3], ['(US$)', 533.3, 288.5]])
+      doc.t(x, y, 7.2, l);
+    grid(doc, [16.6, 304.4, 354.6, 426.4, 498.1, 586.4], TOP, HEAD, ROWH, v.items.length + 1);
+    const y0 = TOP + HEAD;
+    v.items.forEach((it, i) => {
+      const y = y0 + i * ROWH + 2.0;
+      doc.t(18.4, y, 7.2, it.name);
+      doc.t(304.4, y, 7.2, it.bales, { align: 'right', w: 47.7 });
+      doc.t(354.6, y, 7.2, fmtAmt(it.weight), { align: 'right', w: 69.3 });
+      doc.t(426.4, y, 7.2, fmtAmt(Number(it.price || 0)), { align: 'right', w: 69.2 });
+      doc.t(498.1, y, 7.2, fmtAmt(it.amount), { align: 'right', w: 85.8 });
+    });
+    const ty = y0 + v.items.length * ROWH;
+    doc.ln(16.6, ty, 570.49, 1.5);
+    doc.t(18.4, ty + 2.0, 7.2, 'TOTAL');
+    doc.t(304.4, ty + 2.0, 7.2, v.total_bales, { align: 'right', w: 47.7 });
+    doc.t(354.6, ty + 2.0, 7.2, fmtAmt(v.total_weight), { align: 'right', w: 69.3 });
+    doc.t(498.1, ty + 2.0, 7.2, fmtAmt(v.total), { align: 'right', w: 85.8 });
+    doc.t(27.8, ty + 24.6, 8.6, 'COUNTRY OF ORIGIN :');
+    doc.t(149.8, ty + 25.1, 8.6, 'JAPAN');
+    doc.t(303.3, ty + 39.8, 8.6, 'FREIGHT');
+    doc.t(440.0, ty + 39.8, 8.6, 'US$ ' + fmtN(v.freight), { align: 'right', w: 146.7 });
+    let yy = ty + 57.0;
+    if (v.is_cif) {
+      doc.t(303.3, yy, 8.6, 'INSURANCE PREMIUM');
+      doc.t(440.0, yy, 8.6, `US$ ${v.insurance}`, { align: 'right', w: 146.7 });
+      yy += 16.7;
+    }
+    doc.ln(299.7, yy, 287.04, 1.44);
+    doc.t(303.3, yy + 2.0, 8.6, 'FOB(FREE ON BOARD)');
+    doc.t(440.0, yy + 2.0, 8.6, 'US$ ' + fmtN(v.fob), { align: 'right', w: 146.7 });
+    footerSign(doc, st, v);
+    doc.footer(17.0, 822.0, FOOTER);
+    return doc;
+  }
+
+  function makePL(st, v, img, FOOTER) {
+    const doc = new KsoPdf.Doc(595.28, 841.89, `${v.iv}_PL`);
+    header(doc, st, v, 'PACKING LIST', img);
+    doc.t(486, 262.0, 8.6, sizeText(v, 'x'), { align: 'right', w: 100 });
+    const TOP = 287.53, HEAD = 26.0, ROWH = 19.91;
+    for (const [l, x, y] of [['DESCRIPTION OF GOODS', 96.9, 297.5], ['Partial', 273.2, 294.1], ['NO.', 277.6, 300.8], ['Container NO.', 309.1, 297.5],
+      ['Seal NO.', 378.6, 297.5], ['Bales', 424.5, 297.5], ['Net Weight', 452.9, 294.1], ['(MT)', 464.9, 300.8],
+      ['Gross Weight', 505.0, 294.1], ['(MT)', 519.8, 300.8], ['Type', 564.1, 297.5]])
+      doc.t(x, y, 7.2, l);
+    const rows = [];
+    for (const it of v.items) for (let k = 0; k < it.count; k++) rows.push([it.name, it.count ? it.bales / it.count : 0, it.count ? it.weight / it.count : 0]);
+    grid(doc, [16.6, 267.8, 300.1, 366.1, 419.2, 447.2, 498.1, 557.0, 586.4], TOP, HEAD, ROWH, rows.length + 1);
+    const y0 = TOP + HEAD;
+    rows.forEach(([name, b, w], i) => {
+      const y = y0 + i * ROWH + 2.0;
+      doc.t(23.8, y, 7.2, i + 1);
+      doc.t(36.0, y, 7.2, name);
+      doc.t(429.1, y, 7.2, fmtAmt(b), { align: 'right', w: 15.6 });
+      doc.t(463.3, y, 7.2, fmtN(w), { align: 'right', w: 30 });
+      doc.t(518.2, y, 7.2, fmtN(0), { align: 'right', w: 30 });
+    });
+    const ty = y0 + rows.length * ROWH;
+    doc.ln(16.65, ty, 570.49, 1.5);
+    doc.t(270.0, ty + 2.0, 7.2, `TOTAL  :${v.ct_count}  Containers`, { align: 'right', w: 145 });
+    doc.t(429.1, ty + 2.0, 7.2, v.total_bales, { align: 'right', w: 15.6 });
+    doc.t(463.3, ty + 2.0, 7.2, fmtN(v.total_weight), { align: 'right', w: 30 });
+    doc.t(518.2, ty + 2.0, 7.2, fmtN(0), { align: 'right', w: 30 });
+    doc.t(27.8, ty + 24.6, 8.6, 'COUNTRY OF ORIGIN :');
+    doc.t(149.8, ty + 25.1, 8.6, 'JAPAN');
+    footerSign(doc, st, v, 797.4);
+    doc.footer(17.0, 822.0, FOOTER);
+    return doc;
+  }
+
+  function makeESL(st, v, img, FOOTER) {
+    const W = 676.5, H = 956.73, doc = new KsoPdf.Doc(W, H, `${v.iv}_ESL`), X = 63.0;
+    doc.t(X, 85.0, 9.5, st.company_name || '', { bold: true });
+    doc.t(X, 100.0, 9.0, st.company_address_oneline || '');
+    doc.t(0, 137.0, 13.0, st.esl_title || '', { bold: true, align: 'center', w: W });
+    doc.t(X, 172.0, 9.0, "EXPORTER'S REF   :", { bold: true });
+    doc.t(200, 172.0, 9.0, v.sale_contract_no || v.contract_no);   // ESL は販売契約番号 (社内 Excel の SC_no)
+    doc.t(X, 187.0, 9.0, 'KSO SCISI VO NO.  :', { bold: true });
+    doc.t(200, 187.0, 9.0, v.vo);
+    doc.t(X, 212.0, 9.0, 'WE, HEREBY DECLARE THAT:', { bold: true });
+    let y = 226.0;
+    for (const ln of String(st.esl_statement || '').replace(/\\n/g, '\n').split('\n')) {
+      const sub = ln.startsWith('  ');
+      y += 10.5 * doc.wrap(X + (sub ? 26 : 18), y, sub ? 7.2 : 8.4, ln.trim(), 590 - X - 26, 10.5);
+    }
+    y += 12.0;
+    doc.t(X, y, 8.6, 'GOODS CONDITION:');
+    y += 11.0;
+    let names = v.items.map(it => it.esl_name || it.name).concat(['', '', '']);
+    names = names.slice(0, Math.max(4, v.items.length));
+    const sfx = st.esl_estimated_suffix || '';
+    const table = [['IMPORTER NAME', [v.esl_importer || v.buyer], 1], ['INVOICE NO.', [v.iv], 1], ['MODE OF TRANSPORTATION', [st.esl_mode_of_transport || ''], 1],
+      ['DESCRIPTION OF GOODS', names, 1], ['QUANTITY AND TYPE OF PACKING\n (BALE)', [` ${v.total_bales} BALES${sfx}`], 2],
+      ['WEIGHT (TNE)', [`${fmtAmt(v.total_weight)}MT${sfx}`], 1], ['NUMBER OF CONTAINER', [`${v.ct_count} Containers`], 1],
+      ['PORT OF LOADING', [`${v.pol_raw} , JAPAN`], 1], ['PORT OF DESTINATION', [v.pod], 1]];
+    const TX = X - 1, MX = 303.0, RX = 605.0;
+    doc.ln(TX, y, RX - TX, 0.7);
+    for (const [label, vals, labLines] of table) {
+      const rh = label === 'DESCRIPTION OF GOODS' ? 11.0 * vals.length + 12 : 14.5 * labLines;
+      doc.wrap(X + 1, y + (rh - 10.5 * labLines) / 2, 8.2, label, MX - X - 4, 11, { bold: true });
+      vals.forEach((val, k) => doc.t(MX + 3, vals.length > 1 ? y + 3 + k * 11.0 : y + (rh - 8.5) / 2, 8.2, ': ' + val));
+      doc.ln(TX, y, 0.7, rh); doc.ln(MX, y, 0.7, rh); doc.ln(RX, y, 0.7, rh);
+      y += rh;
+      doc.ln(TX, y, RX - TX, 0.7);
+    }
+    y += 20.0;
+    doc.t(X, y, 8.6, 'PROVISION REFERENCE:', { bold: true });
+    y += 22.0;
+    y += 14.0 * doc.wrap(X, y, 8.4, st.esl_provision || '', RX - X, 14) + 18.0;
+    doc.t(X, y, 8.4, st.esl_issued_line || '');
+    y += 26.0;
+    for (const [l, val] of [['DATE OF ISSUANCE :', v.date], ['COUNTRY OF ISSUANCE :', st.esl_country_of_issuance || ''], ['FULL NAME :', v.signer], ['TITLE :', v.title]]) {
+      doc.t(X, y, 8.4, l); doc.t(200, y, 8.4, val); y += 15.5;
+    }
+    doc.img(img.sign, 515, Math.max(y + 20, 752), 46, 46);
+    doc.t(400, Math.max(y + 79, 811.0), 8.6, st.company_name || '', { bold: true, align: 'right', w: 203 });
+    doc.t(400, Math.max(y + 95, 827.0), 8.6, '(SIGNATURE AND STAMP)', { align: 'right', w: 203 });
+    doc.footer(X, 930.0, FOOTER);
+    return doc;
+  }
+
+  return { buildValues, makeIV, makePL, makeESL, insurance, sizeLabel, productNames, norm, fmtAmt, fmtN };
+})();
+
+/* ── C-02 KSO申請 (書類作成・申請状態) — 画面 ──
+   読み取り: COMPASS (Dataverse, 本人ログイン) / マスタ (SharePoint MASTER) / 書類フォルダ (SharePoint ★ INSPECTIONS)
+   書き込み: 書類フォルダへの PDF 保存とフォルダ作成だけ (COMPASS・KSO には書かない) */
+const KSO_FOOTER = '✦ Powered by LEENAI Automation System';
+const S = { M: null, d: null, x: null, parts: [], rows: [] };
+const $ = id => document.getElementById(id);
+const h = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const N = KsoDocs.norm;
+
+/* ── COMPASS (読み取りのみ) ── */
+async function dv(path) {
+  const tok = await LEENAI.auth.token('dataverse');
+  let url = LEENAI.DV_URL + '/api/data/v9.2/' + path, out = [];
+  while (url) {
+    const r = await fetch(url, { headers: { Authorization: 'Bearer ' + tok, Accept: 'application/json', 'OData-Version': '4.0',
+      Prefer: 'odata.maxpagesize=5000,odata.include-annotations="OData.Community.Display.V1.FormattedValue"' } });
+    if (!r.ok) throw new Error(`COMPASS ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    const j = await r.json();
+    if (!('value' in j)) return j;
+    out = out.concat(j.value); url = j['@odata.nextLink'] || null;
+  }
+  return out;
+}
+const fv = (row, k) => row[k + '@OData.Community.Display.V1.FormattedValue'] || '';
+const cleanVo = s => (/X\.\d+\.\d{6}/.exec(String(s || '')) || [''])[0];
+
+async function readCompass(iv) {
+  const q = encodeURIComponent(iv.replace(/'/g, "''"));
+  const bk = await dv(`cr49f_bookings?$filter=cr49f_invoice_no eq '${q}'&$select=cr49f_bookingid,cr49f_booking_no,cr49f_invoice_no,cr49f_main_ship_name,cr49f_etd,crcf9_bl_etd,cr49f_eta,crcf9_bl_eta,_cr49f_sale_contract_id_value,_cr49f_region_japan_id_value,_cr49f_carrier_cost_id_value`);
+  if (bk.length !== 1) throw new Error(`IV ${iv} の Booking が ${bk.length} 件です (1 件である必要があります)`);
+  const b = bk[0];
+  const d = { iv, booking_no: b.cr49f_booking_no || '', vessel: b.cr49f_main_ship_name || '',
+    etd: String(b.crcf9_bl_etd || b.cr49f_etd || '').slice(0, 10), eta: String(b.crcf9_bl_eta || b.cr49f_eta || '').slice(0, 10), pol: '' };
+  if (b._cr49f_region_japan_id_value) d.pol = (await dv(`crcf9_region_japans(${b._cr49f_region_japan_id_value})?$select=crcf9_pol`)).crcf9_pol || '';
+  const x = { sale_contract_no: '', terms: '', si: [], si_details: {}, sale_details: {}, sd_item: {}, cost_per_van: null, buyer_code: '', buyer_name: '' };
+  const scid = b._cr49f_sale_contract_id_value;
+  if (scid) {
+    const sc = await dv(`cr49f_sale_contracts(${scid})?$select=cr49f_sale_contract_no,cr49f_terms_conditions,_cr49f_buyer_id_value`);
+    x.sale_contract_no = sc.cr49f_sale_contract_no || ''; x.terms = sc.cr49f_terms_conditions || '';
+    if (sc._cr49f_buyer_id_value) {
+      const by = await dv(`cr49f_buyers(${sc._cr49f_buyer_id_value})?$select=cr49f_buyer,cr49f_buyer_name`);
+      x.buyer_code = by.cr49f_buyer || ''; x.buyer_name = by.cr49f_buyer_name || '';
+    }
+    x.si = await dv(`cr49f_s_is?$filter=_cr49f_sale_contract_id_value eq ${scid}&$select=cr49f_s_iid,crcf9_sino,crcf9_vo_no,crcf9_po_vo,crcf9_notify_party,crcf9_address,crcf9_tel,crcf9_fax,cr49f_payment_terms,crcf9_payment_deadline,cr49f_lc_no,crcf9_shipping_mark,crcf9_place_of_delivery_1,crcf9_place_of_delivery_2,crcf9_place_of_delivery_3&$orderby=crcf9_sino asc`);
+    for (const s of x.si) x.si_details[s.cr49f_s_iid] = await dv(`crcf9_s_i_details?$filter=_crcf9_s_i_id_value eq ${s.cr49f_s_iid}&$select=crcf9_productname,_crcf9_sale_detail_id_value,modifiedon`);
+    const codes = {};
+    for (const sd of await dv(`cr49f_sale_details?$filter=_cr49f_sale_contract_id_value eq ${scid}&$select=cr49f_sale_detailid,cr49f_price,_cr49f_item_id_value`)) {
+      x.sale_details[sd.cr49f_sale_detailid] = sd;
+      const iid = sd._cr49f_item_id_value;
+      if (iid && !(iid in codes)) codes[iid] = (await dv(`cr49f_items(${iid})?$select=cr49f_item`)).cr49f_item || '';
+      x.sd_item[sd.cr49f_sale_detailid] = codes[iid] || '';
+    }
+  }
+  if (b._cr49f_carrier_cost_id_value) x.cost_per_van = (await dv(`crcf9_carrier_costs(${b._cr49f_carrier_cost_id_value})?$select=crcf9_cost_per_van_usd`)).crcf9_cost_per_van_usd ?? null;
+  d.compass_vo = [...new Set(x.si.map(s => cleanVo(s.crcf9_vo_no)).filter(Boolean))];
+  d.contract = (x.si.find(s => String(s.crcf9_po_vo || '').trim()) || {}).crcf9_po_vo?.trim() || '';
+  // コンテナ・品目・作業場所
+  const ct = await dv(`crcf9_container_informations?$filter=_crcf9_booking_id_value eq ${b.cr49f_bookingid}&$select=crcf9_container_no,crcf9_type,crcf9_work_date,crcf9_work_time,crcf9_inspection,_crcf9_parker_plant_id_value,_crcf9_item_id_value,_crcf9_sale_detail_id_value`);
+  const icode = {};
+  for (const iid of new Set(ct.map(c => c._crcf9_item_id_value).filter(Boolean))) icode[iid] = (await dv(`cr49f_items(${iid})?$select=cr49f_item`)).cr49f_item || '';
+  const plants = {};
+  for (const pid of new Set(ct.map(c => c._crcf9_parker_plant_id_value).filter(Boolean))) plants[pid] = (await dv(`crcf9_packer_plants(${pid})?$select=crcf9_plant`)).crcf9_plant || '';
+  d.containers = ct.map(c => ({ type: c.crcf9_type || '', work_date: String(c.crcf9_work_date || '').slice(0, 10), work_time: String(c.crcf9_work_time || '').trim(),
+    inspection: c.crcf9_inspection, plant_id: c._crcf9_parker_plant_id_value || '', plant: plants[c._crcf9_parker_plant_id_value] || fv(c, '_crcf9_parker_plant_id_value'),
+    item: icode[c._crcf9_item_id_value] || '', sale_detail: c._crcf9_sale_detail_id_value || '' }));
+  return { d, x };
+}
+
+/* 1 Partial = 1 ブッキング × 1 作業場所 (P1 group_partials と同じ) */
+function groupPartials(d) {
+  const g = {};
+  for (const c of d.containers) (g[c.plant_id || '(作業場所なし)'] = g[c.plant_id || '(作業場所なし)'] || []).push(c);
+  return Object.entries(g).map(([pid, cts]) => {
+    const dates = {};
+    for (const c of cts) { const k = c.work_date + '|' + c.item; dates[k] = dates[k] || { date: c.work_date, item: c.item, count: 0, times: new Set() }; dates[k].count++; if (c.work_time) dates[k].times.add(c.work_time.replace(/^0(\d:)/, '$1')); }
+    return { plant_id: pid, plant: cts[0].plant, containers: cts, ct_count: cts.length, items: [...new Set(cts.map(c => c.item).filter(Boolean))].sort(),
+      dates: Object.values(dates).sort((a, b) => (a.date + a.item).localeCompare(b.date + b.item)) };
+  });
+}
+function findPoi(part) {
+  return S.M.poi.find(r => String(r.plant_match || '').split(';').map(N).filter(Boolean).some(n => n === N(part.plant) || n === N(part.plant_id))) || null;
+}
+function siteFolderName(part) {
+  const poi = findPoi(part);
+  if (poi && String(poi.folder_name || '').trim()) return poi.folder_name.trim();
+  const m = /[（(]([^）)]+)[）)]/.exec(part.plant || '');
+  return (m ? m[1] : (part.plant || '作業場所')).trim();
+}
+
+/* ── SharePoint (Graph) ── */
+const GRAPH = 'https://graph.microsoft.com/v1.0/drives/';
+const spEnc = p => p.split('/').map(encodeURIComponent).join('/');
+async function gfetch(url, opt = {}) {
+  const tok = await LEENAI.auth.token('graph');
+  opt.headers = Object.assign({ Authorization: 'Bearer ' + tok }, opt.headers || {});
+  return fetch(url, opt);
+}
+async function spChildren(path) {
+  let url = GRAPH + LEENAI.SP.DRIVE_ID + '/root:/' + spEnc(path) + ':/children?$select=name,folder,file,size&$top=200', out = [];
+  while (url) {
+    const r = await gfetch(url);
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error('SharePoint 一覧 ' + r.status);
+    const j = await r.json(); out = out.concat(j.value || []); url = j['@odata.nextLink'] || null;
+  }
+  return out;
+}
+async function spMkdir(parent, name) {
+  const r = await gfetch(GRAPH + LEENAI.SP.DRIVE_ID + '/root:/' + spEnc(parent) + ':/children', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, folder: {}, '@microsoft.graph.conflictBehavior': 'fail' }) });
+  if (!r.ok && r.status !== 409) throw new Error(`フォルダ作成 ${name}: ${r.status}`);
+}
+async function spPut(path, bytes, type) {
+  const r = await gfetch(GRAPH + LEENAI.SP.DRIVE_ID + '/root:/' + spEnc(path) + ':/content', { method: 'PUT', headers: { 'Content-Type': type }, body: bytes });
+  if (!r.ok) throw new Error(`保存 ${path.split('/').pop()}: ${r.status}`);
+}
+async function spCopy(src, destFolder, name) {
+  const r = await gfetch(GRAPH + LEENAI.SP.DRIVE_ID + '/root:/' + spEnc(src) + ':/copy', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ parentReference: { driveId: LEENAI.SP.DRIVE_ID, path: '/drive/root:/' + destFolder }, name }) });
+  if (!r.ok && r.status !== 202) throw new Error(`写真見本のコピー ${name}: ${r.status}`);
+}
+async function spBlob(path) {
+  const r = await gfetch(GRAPH + LEENAI.SP.DRIVE_ID + '/root:/' + spEnc(path) + ':/content');
+  return r.ok ? r.blob() : null;
+}
+
+/* 書類フォルダ: {inspection_sp_path}/{買主略称}/{契約番号}({VO})/{IV}[/{作業場所}] — 既存は空白・_ の違いを無視して使う (P1 inspection_folder と同じ) */
+const fkey = s => String(s).replace(/[\s　]+/g, '').replace(/_/g, '-').toUpperCase();
+async function resolveFolder(part) {
+  const st = S.M.settings, d = S.d, vo = d.compass_vo.length === 1 ? d.compass_vo[0] : '';
+  const probs = [];
+  if (!st.inspection_sp_path) probs.push('settings の inspection_sp_path が空です');
+  if (!S.x.buyer_code) probs.push('COMPASS の買主略称がありません');
+  const contract = S.x.sale_contract_no || d.contract;   // フォルダは販売契約番号 (LRS-…)。S/I の番号は PO 番号のことがある
+  if (!contract) probs.push('COMPASS の販売契約番号がありません');
+  if (!vo) probs.push('COMPASS S/I の VO 番号が 1 つに決まりません');
+  if (probs.length) return { path: null, missing: [], probs };
+  const want = [[S.x.buyer_code, (n, w) => fkey(n) === fkey(w)],
+    [`${contract}(${vo})`, n => fkey(n).includes(`(${fkey(vo)})`) && fkey(n).startsWith(fkey(contract))],
+    [d.iv, (n, w) => fkey(n) === fkey(w)]];
+  if (S.parts.length > 1) want.push([siteFolderName(part), (n, w) => fkey(n) === fkey(w)]);
+  let cur = st.inspection_sp_path, exists = true;
+  const missing = [];
+  for (const [name, same] of want) {
+    let hit = null;
+    if (exists) {
+      const ch = await spChildren(cur);
+      hit = (ch || []).filter(c => c.folder).map(c => c.name).sort().find(n => same(n, name));
+    }
+    if (hit) cur += '/' + hit;
+    else { exists = false; missing.push(name); cur += '/' + name; }
+  }
+  return { path: cur, missing, probs: [] };
+}
+/* 写真見本 (フォルダに ZIP が無い時に P2 が使う): 品目ごとの kso_item photo_sample が バラ フォルダにあるか */
+let _samples = null;
+async function sampleStatus(part) {
+  if (_samples === null) _samples = ((await spChildren(S.M.settings.photo_sample_sp_path || '')) || []).filter(f => f.file).map(f => f.name);
+  const names = part.items.map(it => (S.M.item.find(r => N(r.item_code) === N(it)) || {}).photo_sample || '');
+  return { names, ok: names.length > 0 && names.every(n => n && _samples.includes(n)) };
+}
+async function folderStatus(path, missing, part) {
+  const iv = S.d.iv, st = { IV: false, PL: false, ESL: false, ZIP: 0, kso: null, sample: await sampleStatus(part) };
+  if (!path || missing.length) return st;
+  const files = (await spChildren(path)) || [];
+  const names = files.filter(f => f.file).map(f => f.name);
+  st.IV = names.includes(`${iv}_IV.pdf`); st.PL = names.includes(`${iv}_PL.pdf`); st.ESL = names.includes(`${iv}_ESL.pdf`);
+  st.ZIP = names.filter(n => /\.zip$/i.test(n)).length;
+  if (names.includes('KSO_STATUS.json')) { try { st.kso = JSON.parse(await (await spBlob(path + '/KSO_STATUS.json')).text()); } catch (e) { st.kso = { step: '?' }; } }
+  return st;
+}
+
+/* ── マスタ ── */
+async function loadMasters() {
+  const g = n => LEENAI.master.get('kso_' + n);
+  const [settings, poi, declarant, esl_item, item] = await Promise.all([g('settings'), g('poi'), g('declarant'), g('esl_item'), g('item')]);
+  S.M = { settings: Object.fromEntries(settings.map(r => [r.key, r.value || ''])), poi, declarant, esl_item, item };
+}
+async function loadImage(rel) {
+  if (!rel) return null;
+  const b = await spBlob(LEENAI.SP.PATH.MASTER + '/' + rel.replace(/^\.?\//, ''));
+  return b ? KsoPdf.decodeImage(b) : null;
+}
+
+/* ── 画面 ── */
+const STEP = { created: '作成済', create_unknown: '⚠ 作成確認', rfi_fill_failed: '⚠ RFI 入力', rfi_save_disabled: '⚠ RFI 保存', rfi_diff: '⚠ RFI 照合',
+  rfi_saved: 'RFI 保存済', items_failed: '⚠ Items', items_saved: 'Items 済', docs_missing: '⚠ 書類 UP', docs_uploaded: '書類 UP 済',
+  ready_to_submit: '提出待ち', submitted: '✅ 提出済' };
+function log(msg, cls = '') { const el = $('k-log'); el.insertAdjacentHTML('beforeend', `<div class="${cls}">${h(msg)}</div>`); el.scrollTop = el.scrollHeight; }
+
+async function loadIv(keepLog = false) {
+  const iv = $('k-iv').value.trim().toUpperCase();
+  if (!/^[A-Z0-9\-]+$/.test(iv)) { LEENAI.toast('IV 番号を入力してください', 'warn'); return; }
+  if (!keepLog) $('k-log').innerHTML = '';
+  $('k-rows').innerHTML = ''; $('k-head').textContent = '';
+  LEENAI.loading.show('COMPASS とマスタを読み込み中…');
+  try {
+    if (!S.M) await loadMasters();
+    const { d, x } = await readCompass(iv);
+    S.d = d; S.x = x; S.parts = groupPartials(d);
+    $('k-head').innerHTML = `<b>${h(iv)}</b> ・ 契約 ${h(x.sale_contract_no || '—')} ・ PO ${h(d.contract || '—')} ・ VO ${h(d.compass_vo.join(', ') || '—')} ・ 買主 ${h(x.buyer_code)} ・ ${h(d.vessel)} ・ ETD ${h(d.etd)} ・ ${S.parts.length} 作業場所`;
+    S.rows = []; _samples = null;
+    for (const p of S.parts) {
+      LEENAI.loading.update(`フォルダ確認: ${p.plant}`);
+      const f = await resolveFolder(p);
+      const { v, probs } = KsoDocs.buildValues(S.M, d, x, p, LEENAI.user.email);
+      S.rows.push({ p, f, v, probs: f.probs.concat(probs), st: await folderStatus(f.path, f.missing, p) });
+    }
+    render();
+  } catch (e) { log('⚠ ' + e.message, 'err'); LEENAI.toast(e.message, 'error'); }
+  finally { LEENAI.loading.hide(); }
+}
+
+function render() {
+  const ok = b => b ? '<span class="ok">✓</span>' : '<span class="no">—</span>';
+  $('k-rows').innerHTML = S.rows.map((r, i) => {
+    const dates = r.p.dates.map(g => `${g.date.slice(5).replace('-', '/')} ${g.times.size ? [...g.times].join(' / ') : '(時間なし)'} ${g.item} ${g.count}本`).join('<br>');
+    const ks = r.st.kso;
+    const kso = ks ? `${h(STEP[ks.step] || ks.step)}${ks.partial_no ? ` <span class="mono">${h(ks.vo || '')}-${h(ks.partial_no)}</span>` : ''}` : '<span class="no">未申請</span>';
+    const folder = r.f.path ? h(r.f.path.split('/').slice(-3).join(' / ')) + (r.f.missing.length ? ` <span class="badge">新規 ${r.f.missing.length}</span>` : '') : '<span class="err">決められません</span>';
+    return `<tr class="${r.probs.length ? 'bad' : ''}">
+      <td><input type="checkbox" class="k-sel" data-i="${i}" ${r.probs.length ? 'disabled' : ''}></td>
+      <td><b>${h(r.p.plant)}</b></td>
+      <td>${r.p.ct_count} 本<br><span class="sub">${h(r.p.items.join(', '))}</span></td>
+      <td class="sub">${dates}</td>
+      <td class="sub">${folder}</td>
+      <td class="c">${ok(r.st.IV)}</td><td class="c">${ok(r.st.PL)}</td><td class="c">${ok(r.st.ESL)}</td><td class="c">${r.st.ZIP ? '<span class="ok">' + r.st.ZIP + '</span>' : r.st.sample.ok ? `<span class="sub" title="写真見本 (バラ)">見本<br>${h(r.st.sample.names.join(', '))}</span>` : `<span class="err" title="kso_item の photo_sample を登録するか、フォルダに写真 ZIP を入れてください">なし</span>`}</td>
+      <td>${kso}</td>
+      <td><button class="k-btn2" onclick="toggleDetail(${i})">値</button></td></tr>
+      <tr id="k-det-${i}" class="det" style="display:none"><td colspan="11">${detail(r)}</td></tr>`;
+  }).join('');
+}
+function detail(r) {
+  const v = r.v, F = KsoDocs.fmtAmt, N2 = KsoDocs.fmtN;
+  const probs = r.probs.length ? `<div class="err">⚠ 作れません: ${r.probs.map(h).join(' / ')}</div>` : '';
+  const items = v.items.map(it => `${h(it.name)} — ${it.count} 本 ${it.bales} 包 ${F(it.weight)} MT × ${it.price} = ${F(it.amount)}<br><span class="sub">ESL: ${h(it.esl_name || '—')}</span>`).join('<br>');
+  return `${probs}<table class="kv">
+    <tr><th>保存先</th><td class="mono">${h(r.f.path || '—')}${r.f.missing.length ? `<br><span class="sub">新しく作る: ${h(r.f.missing.join(' / '))}</span>` : ''}</td></tr>
+    <tr><th>買主 / ESL 輸入者</th><td>${h(v.buyer)} / ${h(v.esl_importer)}</td></tr>
+    <tr><th>Trade Term / 支払</th><td>${h(v.trade_term)} / ${h(v.pay_term)}</td></tr>
+    <tr><th>L/C</th><td>${h(v.lc_no || '—')}</td></tr>
+    <tr><th>船・ETD・ETA</th><td>${h(v.vessel)} ・ ${h(v.etd)} ・ ${h(v.eta)}</td></tr>
+    <tr><th>港</th><td>${h(v.pol)} → ${h(v.pod)}</td></tr>
+    <tr><th>品目</th><td>${items}</td></tr>
+    <tr><th>金額 (US$)</th><td>合計 ${F(v.total)} ・ 運賃 ${N2(v.freight)} ・ 保険 ${v.insurance} ・ FOB ${N2(v.fob)}</td></tr>
+    <tr><th>署名</th><td>${h(v.signer)} (${h(v.title)}) ・ VO ${h(v.vo || '—')}</td></tr></table>`;
+}
+function toggleDetail(i) { const el = $('k-det-' + i); el.style.display = el.style.display === 'none' ? '' : 'none'; }
+
+async function makeDocs() {
+  const sel = [...document.querySelectorAll('.k-sel:checked')].map(c => S.rows[+c.dataset.i]);
+  if (!sel.length) { LEENAI.toast('作業場所を選んでください', 'warn'); return; }
+  const over = sel.filter(r => r.st.IV || r.st.PL || r.st.ESL).map(r => r.p.plant);
+  if (over.length && !confirm(`次の作業場所には既に書類があります。上書きしますか?\n${over.join('\n')}`)) return;
+  LEENAI.loading.show('書類を作成中…');
+  try {
+    const st = S.M.settings;
+    const img = { logo: await loadImage(st.doc_logo_image), sign: null };
+    for (const r of sel) {
+      LEENAI.loading.update(`${r.p.plant}: フォルダ`);
+      if (r.f.missing.length) {                      // 足りないフォルダを上から順に作る
+        let base = r.f.path.split('/').slice(0, -r.f.missing.length).join('/');
+        for (const name of r.f.missing) { await spMkdir(base, name); base += '/' + name; log(`📁 フォルダ作成: ${name}`); }
+      }
+      img.sign = await loadImage(r.v.signature);
+      for (const [k, fn] of [['IV', KsoDocs.makeIV], ['PL', KsoDocs.makePL], ['ESL', KsoDocs.makeESL]]) {
+        LEENAI.loading.update(`${r.p.plant}: ${k}`);
+        const bytes = await fn(st, r.v, img, KSO_FOOTER).bytes();
+        await spPut(`${r.f.path}/${S.d.iv}_${k}.pdf`, bytes, 'application/pdf');
+      }
+      log(`✅ ${r.p.plant}: ${S.d.iv}_IV・PL・ESL を保存 (合計 ${KsoDocs.fmtAmt(r.v.total)} / FOB ${KsoDocs.fmtN(r.v.fob)})`, 'ok');
+      if (!r.st.ZIP) {                                // 写真 ZIP が無ければ品目ごとの写真見本をコピー
+        r.st.sample.names.forEach((n, k) => { if (!n) log(`⚠ ${r.p.plant}: 品目 ${r.p.items[k]} の写真見本が kso_item にありません`, 'err'); });
+        for (const n of r.st.sample.names.filter(Boolean)) {
+          await spCopy(`${S.M.settings.photo_sample_sp_path}/${n}`, r.f.path, n);
+          log(`📷 ${r.p.plant}: 写真見本 ${n} をコピー`);
+        }
+      }
+    }
+    LEENAI.toast('書類を作成しました', 'ok');
+  } catch (e) { log('⚠ ' + e.message, 'err'); LEENAI.toast(e.message, 'error'); }
+  finally { LEENAI.loading.hide(); }
+  await loadIv(true);
+}
+
+function startTool() {
+  $('k-iv').addEventListener('keydown', e => { if (e.key === 'Enter') loadIv(); });
+  $('k-iv').focus();
+}
+
+LEENAI.init({
+  sys: 'C-02',
+  name: 'KSO申請 書類作成',
+  version: '0.1.3',
+  date: '2026-12-04',
+  desc: 'COMPASS から KSO 申請用の PROFORMA INVOICE・PACKING LIST・ESL を作成し、申請状態を一覧します',
+  onReady: startTool,
+});
+</script>
+</body>
+</html>

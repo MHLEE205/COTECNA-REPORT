@@ -54,17 +54,18 @@
     <div class="k-row" style="justify-content:space-between">
       <h2 style="margin:0">① 申請一覧 <span class="sub" style="font-weight:400">— 未申請を上に・検査日の近い順</span></h2>
       <div class="k-row"><span class="sub" id="k-list-note"></span>
-        <button class="k-btn2" id="k-done-toggle" onclick="toggleDone()">提出済みも表示</button>
+        <button class="k-btn2" id="k-done-toggle" onclick="toggleDone()">完了も表示</button>
         <button class="k-btn2" onclick="loadList()">一覧を更新</button></div>
     </div>
     <table class="k-tbl" style="margin-top:10px">
-      <thead><tr><th>IV</th><th>作業場所</th><th>検査日</th><th>IV</th><th>PL</th><th>ESL</th><th>KSO 申請</th><th></th></tr></thead>
-      <tbody id="k-list"><tr><td colspan="8" class="sub">読み込み中…</td></tr></tbody>
+      <thead><tr><th>IV</th><th title="申請が終わったら勾をつけると収まります (全員共通)">完了</th><th>作業場所</th><th>検査日</th><th>IV</th><th>PL</th><th>ESL</th><th>KSO 申請</th><th></th></tr></thead>
+      <tbody id="k-list"><tr><td colspan="9" class="sub">読み込み中…</td></tr></tbody>
     </table>
     <div class="k-note" style="margin-top:10px">
       COMPASS で <b>S/I に VO 番号があり ETD が今日以降</b> の IV を自動で並べます。作業場所ごとに<br>
       <b>書類作成</b> … IV・PL・ESL (PDF) を書類フォルダに作成し、写真 ZIP が無ければ写真見本をコピー ／
-      <b>KSO申請</b> … このパソコンの申請アプリが起動し、KSO に作成・入力・アップロードまで自動で行います (確認ダイアログ 1 回・最後の Submit RFI は人が押す)。
+      <b>KSO申請</b> … このパソコンの申請アプリが起動し、KSO に作成・入力・アップロードまで自動で行います (確認ダイアログ 1 回・最後の Submit RFI は人が押す)。<br>
+      <b>完了</b> … 申請が終わった作業場所に勾をつけると一覧から収まります (全員共通。KSO で提出済みのものは自動で勾)。「完了も表示」で戻せます。
     </div>
   </div>
 
@@ -797,10 +798,12 @@ async function loadList() {
         const x = g[pid] = g[pid] || { plant_id: pid, plant: pname[pid] || fv(c, '_crcf9_parker_plant_id_value') || '(作業場所なし)', ct_count: 0, dates: new Set() };
         x.ct_count++; if (c.crcf9_work_date) x.dates.add(String(c.crcf9_work_date).slice(0, 10));
       }
-      const sites = Object.values(g).map(x => ({ ...x, dates: [...x.dates].sort(), st: null, f: null }));
-      return { iv: String(b.cr49f_invoice_no).trim().toUpperCase(), etd: String(b.crcf9_bl_etd || b.cr49f_etd || '').slice(0, 10), vessel: b.cr49f_main_ship_name || '',
+      const iv = String(b.cr49f_invoice_no).trim().toUpperCase();
+      const sites = Object.values(g).map(x => ({ ...x, _iv: iv, dates: [...x.dates].sort(), st: null, f: null }));
+      return { iv, etd: String(b.crcf9_bl_etd || b.cr49f_etd || '').slice(0, 10), vessel: b.cr49f_main_ship_name || '',
         buyer_code: by[s1._cr49f_buyer_id_value] || '', contract: s1.cr49f_sale_contract_no || '', vo: vset.length === 1 ? vset[0] : '', vo_count: vset.length, sites };
     }).filter(r => r.sites.length);
+    await loadDone();
     LEENAI.loading.update('書類フォルダと申請状態を確認中…');
     const jobs = L.ivs.flatMap(r => r.sites.map(s2 => [r, s2]));
     let n = 0;
@@ -816,7 +819,43 @@ async function siteStatus(r, s2) {
     s2.st = await folderStatus(s2.f.path, s2.f.missing, s2, r.iv);
   } catch (e) { s2.f = { path: null, missing: [], probs: [e.message] }; s2.st = null; }
 }
-const siteDone = s2 => !!(s2.st && s2.st.kso && s2.st.kso.step === 'submitted');
+/* 完了の印: KSO で提出済み (自動) か、人が「完了」に勾をつけたもの (SharePoint の kso_done.json・全員共通) */
+const DONE = { map: {}, ok: false };
+const doneKey = (iv, pid) => iv + '|' + (pid || '-');
+const submitted = s2 => !!(s2.st && s2.st.kso && s2.st.kso.step === 'submitted');
+const siteDone = s2 => submitted(s2) || !!DONE.map[doneKey(s2._iv, s2.plant_id)];
+async function loadDone() {
+  DONE.map = {}; DONE.ok = false;
+  const p = S.M.settings.done_list_sp_path;
+  if (!p) return;
+  const r = await gfetch(GRAPH + LEENAI.SP.DRIVE_ID + '/root:/' + spEnc(p) + ':/content');
+  if (r.ok) DONE.map = ((await r.json()) || {}).items || {};
+  else if (r.status !== 404) throw new Error('完了リスト ' + r.status);
+  DONE.ok = true;
+}
+async function saveDone(key, on) {                             // 読み直してから 1 件だけ変えて保存 (他の人の勾を消さない・同時保存は If-Match で検知して再試行)
+  const p = S.M.settings.done_list_sp_path, base = GRAPH + LEENAI.SP.DRIVE_ID + '/root:/' + spEnc(p);
+  for (let t = 0; t < 3; t++) {
+    const meta = await gfetch(base);
+    let etag = null, items = {};
+    if (meta.ok) {
+      etag = (await meta.json()).eTag;
+      const c = await gfetch(base + ':/content');
+      if (c.ok) items = ((await c.json()) || {}).items || {};
+    } else if (meta.status !== 404) throw new Error('完了リスト ' + meta.status);
+    if (on) items[key] = { by: LEENAI.user.email || '', at: new Date().toISOString() }; else delete items[key];
+    const body = JSON.stringify({ title: 'C-02 KSO申請 完了リスト', updated_at: new Date().toISOString(), items, footer: KSO_FOOTER }, null, 1);
+    const w = await gfetch(base + ':/content', { method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, etag ? { 'If-Match': etag } : {}), body });
+    if (w.ok) { DONE.map = items; return; }
+    if (w.status !== 412 && w.status !== 409) throw new Error('完了リストの保存 ' + w.status);
+  }
+  throw new Error('完了リストの保存が混み合っています。もう一度押してください');
+}
+async function toggleSiteDone(iv, pid, on) {
+  try { await saveDone(doneKey(iv, pid), on); log(`${on ? '☑ 完了' : '☐ 完了を外す'}: ${iv}`); }
+  catch (e) { LEENAI.toast(e.message, 'error'); }
+  renderList();
+}
 function listSortKey(r) {
   const open = r.sites.filter(s2 => !siteDone(s2));
   const first = open.flatMap(s2 => s2.dates).sort()[0] || r.etd || '9999';
@@ -824,21 +863,25 @@ function listSortKey(r) {
 }
 function renderList() {
   const rows = [...L.ivs].sort((a, b) => listSortKey(a).localeCompare(listSortKey(b)));
-  const done = rows.filter(r => r.sites.every(siteDone));
-  const show = L.showDone ? rows : rows.filter(r => !r.sites.every(siteDone));
+  const nDone = rows.reduce((n, r) => n + r.sites.filter(siteDone).length, 0);
+  const show = rows.map(r => ({ ...r, sites: L.showDone ? r.sites : r.sites.filter(s2 => !siteDone(s2)) })).filter(r => r.sites.length);
   const ok = b => b ? '<span class="ok">✓</span>' : '<span class="no">—</span>';
   $('k-list').innerHTML = show.length ? show.map(r => r.sites.map((s2, j) => {
     const st = s2.st, probs = (s2.f && s2.f.probs) || [], blk = applyBlock(st, probs);
     const ivCell = j ? '' : `<td rowspan="${r.sites.length}" class="iv"><b class="mono">${h(r.iv)}</b><br><span class="sub">${h(r.buyer_code)} ・ ${h(r.contract)}<br>VO ${h(r.vo || (r.vo_count > 1 ? '複数 ⚠' : '—'))} ・ ETD ${h(r.etd)}</span><br><button class="k-btn2" data-iv="${h(r.iv)}" onclick="openIv(this.dataset.iv)">詳細</button></td>`;
-    return `<tr class="${r.sites.every(siteDone) ? 'done' : ''}">${ivCell}
+    const mark = DONE.map[doneKey(r.iv, s2.plant_id)];
+    const chk = submitted(s2) ? '<input type="checkbox" checked disabled title="KSO で提出済み (自動)">'
+      : `<input type="checkbox" class="k-done" data-iv="${h(r.iv)}" data-pid="${h(s2.plant_id)}" ${mark ? 'checked' : ''} ${DONE.ok ? '' : 'disabled title="settings の done_list_sp_path が空です"'} onchange="toggleSiteDone(this.dataset.iv, this.dataset.pid, this.checked)" title="${mark ? h('完了: ' + (mark.by || '') + ' ' + String(mark.at || '').slice(0, 10)) : '申請が終わったら勾をつけると収まります'}">`;
+    return `<tr class="${siteDone(s2) ? 'done' : ''}">${ivCell}
+      <td class="c">${chk}</td>
       <td><b>${h(s2.plant)}</b><br><span class="sub">${s2.ct_count} 本</span></td>
       <td class="sub">${s2.dates.map(x => x.slice(5).replace('-', '/')).join('<br>') || '—'}</td>
       <td class="c">${st ? ok(st.IV) : '?'}</td><td class="c">${st ? ok(st.PL) : '?'}</td><td class="c">${st ? ok(st.ESL) : '?'}</td>
       <td>${probs.length ? `<span class="err" title="${h(probs.join(' / '))}">⚠ 確認</span>` : ksoText(st && st.kso)}</td>
       <td class="btns"><button class="k-btn s" data-iv="${h(r.iv)}" data-pid="${h(s2.plant_id)}" onclick="listDocs(this.dataset.iv, this.dataset.pid)" ${probs.length ? 'disabled' : ''}>書類作成</button>
         <button class="k-btn s go" data-iv="${h(r.iv)}" data-pid="${h(s2.plant_id)}" onclick="listApply(this.dataset.iv, this.dataset.pid)" ${blk ? `disabled title="${h(blk)}"` : ''}>KSO申請</button></td></tr>`;
-  }).join('')).join('') : `<tr><td colspan="8" class="sub">${L.ivs.length ? 'すべて提出済みです' : '対象の IV がありません'}</td></tr>`;
-  $('k-done-toggle').textContent = L.showDone ? '提出済みを隠す' : `提出済みも表示 (${done.length})`;
+  }).join('')).join('') : `<tr><td colspan="9" class="sub">${L.ivs.length ? 'すべて完了です' : '対象の IV がありません'}</td></tr>`;
+  $('k-done-toggle').textContent = L.showDone ? '完了を隠す' : `完了も表示 (${nDone})`;
 }
 function toggleDone() { L.showDone = !L.showDone; renderList(); }
 async function refreshListIv(iv) {                             // 1 IV の状態だけ読み直す
@@ -897,15 +940,23 @@ async function downloadApp() {
   const p = S.M && S.M.settings.app_download_sp_path;
   if (!p) { LEENAI.toast('settings の app_download_sp_path が空です', 'error'); return; }
   try {
-    const r = await gfetch(GRAPH + LEENAI.SP.DRIVE_ID + '/root:/' + spEnc(p) + '?$select=name,size,@microsoft.graph.downloadUrl');
+    const r = await gfetch(GRAPH + LEENAI.SP.DRIVE_ID + '/root:/' + spEnc(p));     // $select を付けると downloadUrl が返らないことがある
     if (r.status === 404) { LEENAI.toast('アプリがまだ置かれていません (担当者に連絡してください)', 'warn'); return; }
     if (!r.ok) throw new Error('ダウンロード ' + r.status);
-    const j = await r.json();
-    const url = j['@microsoft.graph.downloadUrl'];
-    if (!url) throw new Error('ダウンロード先を取得できません');
-    const a = document.createElement('a'); a.href = url; a.download = j.name || 'LEENAI_KSO.exe';
+    const j = await r.json(), name = j.name || 'LEENAI_KSO.exe';
+    let url = j['@microsoft.graph.downloadUrl'], tmp = false;
+    if (!url) {                                                // 予備: ファイル本体を読んでから保存
+      LEENAI.loading.show(`${name} を読み込み中… (${Math.round((j.size || 0) / 1048576)} MB)`);
+      try {
+        const b = await gfetch(GRAPH + LEENAI.SP.DRIVE_ID + '/root:/' + spEnc(p) + ':/content');
+        if (!b.ok) throw new Error('ダウンロード ' + b.status);
+        url = URL.createObjectURL(await b.blob()); tmp = true;
+      } finally { LEENAI.loading.hide(); }
+    }
+    const a = document.createElement('a'); a.href = url; a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
-    log(`⬇ ${j.name} (${Math.round((j.size || 0) / 1048576)} MB) をダウンロード`);
+    if (tmp) setTimeout(() => URL.revokeObjectURL(url), 60000);
+    log(`⬇ ${name} (${Math.round((j.size || 0) / 1048576)} MB) をダウンロード`);
   } catch (e) { LEENAI.toast(e.message, 'error'); }
 }
 function setInstalled(v) {
@@ -1045,7 +1096,7 @@ async function startTool() {
 LEENAI.init({
   sys: 'C-02',
   name: 'KSO申請',
-  version: '0.2.0',
+  version: '0.2.1',
   date: '2026-12-08',
   desc: '申請が必要な IV を COMPASS から自動で並べ、書類 (IV・PL・ESL) の作成と KSO 申請 (各自のパソコンの申請アプリ) を行います',
   onReady: startTool,

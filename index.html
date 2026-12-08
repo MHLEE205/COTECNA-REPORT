@@ -130,11 +130,21 @@ body{min-height:100vh;font-size:13px;}
 .pair.need{border:2px solid var(--error);}
 .bcell:hover img,.bcell:focus img{opacity:.8;}
 @media(max-width:700px){.slot-grid{grid-template-columns:repeat(3,1fr);}}
+/* v15.12: 上部タブ (検査レポート / KSO申請) */
+.c02-tabs{max-width:960px;margin:0 auto;padding:12px 16px 0;display:flex;gap:6px;border-bottom:1px solid var(--border);}
+.c02-tab{padding:7px 16px;border:1px solid var(--border);border-bottom:none;border-radius:8px 8px 0 0;background:var(--surface2);color:var(--text2);font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;}
+.c02-tab:hover{color:var(--accent);}.c02-tab.on{background:var(--accent-btn);border-color:var(--accent);color:#fff;}
+#ksoPane{max-width:1280px;}
+#ksoFrame{display:block;width:100%;min-height:600px;border:0;}
 </style>
 </head>
 <body>
 <div id="app" style="display:none">
 <!-- ln-header は LEENAI が挿入 -->
+<div class="c02-tabs" role="tablist">
+  <button type="button" class="c02-tab on" id="tabReport" role="tab" aria-selected="true" onclick="showTab('report')">検査レポート</button>
+  <button type="button" class="c02-tab" id="tabKso" role="tab" aria-selected="false" onclick="showTab('kso')">KSO申請</button>
+</div>
 <div class="main">
 <div class="steps">
 
@@ -210,6 +220,7 @@ body{min-height:100vh;font-size:13px;}
 
 </div>
 </div><!-- /main -->
+<div class="main" id="ksoPane" style="display:none"><iframe id="ksoFrame" title="KSO申請"></iframe></div>
 <!-- ln-footer は LEENAI が挿入 -->
 </div><!-- /app -->
 
@@ -1438,11 +1449,29 @@ function startTool(){
   const miss=commonMissing();
   if(miss.length)flog('共通ファイル (LEENAI_COMMON) が古いため使えません。必要な値: '+miss.join(' · '),'err');
 }
+/* v15.12: 上部タブ。KSO申請は kso.html を iframe で開く (初めて開いた時に src を設定) */
+function showTab(name){
+  const kso=name==='kso';
+  const report=document.querySelector('.main:not(#ksoPane)'),pane=document.getElementById('ksoPane'),fr=document.getElementById('ksoFrame');
+  report.style.display=kso?'none':'';
+  pane.style.display=kso?'':'none';
+  if(kso&&!fr.getAttribute('src'))fr.src='kso.html';
+  document.getElementById('tabReport').classList.toggle('on',!kso);
+  document.getElementById('tabReport').setAttribute('aria-selected',String(!kso));
+  document.getElementById('tabKso').classList.toggle('on',kso);
+  document.getElementById('tabKso').setAttribute('aria-selected',String(kso));
+}
+window.addEventListener('message',function(e){
+  if(e.origin!==location.origin)return;
+  const d=e.data;
+  if(!d||d.type!=='leenai-kso-height'||typeof d.height!=='number'||!isFinite(d.height))return;
+  document.getElementById('ksoFrame').style.height=Math.max(600,Math.ceil(d.height))+'px';
+});
 LEENAI.init({
   sys:'C-02',
   name:'COTECNAレポートツール',
-  version:'15.11',
-  date:'2026-12-01',
+  version:'15.12',
+  date:'2026-12-08',
   desc:'COMPASS・COTECNA 検査書類・SharePoint の写真から COTECNA 検査レポート (VAN・BALING) を作成します',
   onReady:startTool,
 });

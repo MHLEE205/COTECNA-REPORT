@@ -31,6 +31,17 @@
   table.kv { border-collapse: collapse; font-size: 12px; margin-top: 6px; }
   table.kv th { text-align: left; color: var(--text2); font-weight: 600; padding: 3px 12px 3px 0; white-space: nowrap; vertical-align: top; }
   table.kv td { padding: 3px 0; color: var(--text); }
+  .k-btn.s { padding: 4px 10px; font-size: 12px; margin: 1px 0; }
+  .k-btn.go { background: var(--ok); }
+  .k-btn:disabled { opacity: .35; cursor: not-allowed; filter: none; }
+  table.k-tbl td.iv { border-right: 1px solid rgba(127,127,127,.25); min-width: 170px; }
+  table.k-tbl td.btns { white-space: nowrap; }
+  table.k-tbl tr.done td { opacity: .55; }
+  details.k-card > summary { cursor: pointer; font-size: 14px; font-weight: 700; }
+  ol.k-steps { margin: 10px 0 4px 18px; padding: 0; font-size: 13px; line-height: 1.8; }
+  ol.k-steps li { margin-bottom: 4px; }
+  .k-key { display: inline-block; border: 1px solid var(--text3); border-radius: 4px; padding: 0 5px; font-family: Consolas, monospace; font-size: 12px; }
+  body.k-embed .ln-header { display: none !important; }   /* C-02 のタブの中では C-02 の見出しだけにする */
   #k-log { max-height: 180px; overflow: auto; font-size: 12px; font-family: Consolas, monospace; }
   #k-log .ok { font-weight: 400; }
 </style>
@@ -40,29 +51,60 @@
 <!-- ln-header は LEENAI が挿入 -->
 <div class="k-main">
   <div class="k-card">
-    <h2>① IV 番号</h2>
+    <div class="k-row" style="justify-content:space-between">
+      <h2 style="margin:0">① 申請一覧 <span class="sub" style="font-weight:400">— 未申請を上に・検査日の近い順</span></h2>
+      <div class="k-row"><span class="sub" id="k-list-note"></span>
+        <button class="k-btn2" id="k-done-toggle" onclick="toggleDone()">提出済みも表示</button>
+        <button class="k-btn2" onclick="loadList()">一覧を更新</button></div>
+    </div>
+    <table class="k-tbl" style="margin-top:10px">
+      <thead><tr><th>IV</th><th>作業場所</th><th>検査日</th><th>IV</th><th>PL</th><th>ESL</th><th>KSO 申請</th><th></th></tr></thead>
+      <tbody id="k-list"><tr><td colspan="8" class="sub">読み込み中…</td></tr></tbody>
+    </table>
+    <div class="k-note" style="margin-top:10px">
+      COMPASS で <b>S/I に VO 番号があり ETD が今日以降</b> の IV を自動で並べます。作業場所ごとに<br>
+      <b>書類作成</b> … IV・PL・ESL (PDF) を書類フォルダに作成し、写真 ZIP が無ければ写真見本をコピー ／
+      <b>KSO申請</b> … このパソコンの申請アプリが起動し、KSO に作成・入力・アップロードまで自動で行います (確認ダイアログ 1 回・最後の Submit RFI は人が押す)。
+    </div>
+  </div>
+
+  <div class="k-card" id="k-detail">
+    <h2>② IV の詳細 <span class="sub" style="font-weight:400">— 値の確認・一覧に無い IV</span></h2>
     <div class="k-row">
       <input id="k-iv" placeholder="例 NA2611-09" autocomplete="off">
       <button class="k-btn" onclick="loadIv()">読み込み</button>
-      <span class="k-note">COMPASS から作業場所 (= Partial) ごとに分け、書類フォルダと申請状態を表示します。COMPASS・KSO には書き込みません。</span>
+      <button class="k-btn2" onclick="makeDocs()">全作業場所の書類を作成</button>
     </div>
     <div class="k-head" id="k-head"></div>
-  </div>
-  <div class="k-card">
-    <h2>② 作業場所ごとの書類と申請状態</h2>
-    <table class="k-tbl">
-      <thead><tr><th></th><th>作業場所</th><th>本数</th><th>検査日・時間</th><th>保存先</th><th>IV</th><th>PL</th><th>ESL</th><th>写真</th><th>KSO 申請</th><th></th></tr></thead>
-      <tbody id="k-rows"><tr><td colspan="11" class="sub">IV 番号を読み込んでください</td></tr></tbody>
+    <table class="k-tbl" style="margin-top:8px">
+      <thead><tr><th>作業場所</th><th>本数</th><th>検査日・時間</th><th>保存先</th><th>IV</th><th>PL</th><th>ESL</th><th>写真</th><th>KSO 申請</th><th></th></tr></thead>
+      <tbody id="k-rows"><tr><td colspan="10" class="sub">一覧の「詳細」を押すか、IV 番号を入れて読み込んでください</td></tr></tbody>
     </table>
-    <div class="k-row" style="margin-top:12px">
-      <button class="k-btn" onclick="makeDocs()">選んだ作業場所の書類を作成 (IV・PL・ESL)</button>
-      <button class="k-btn2" onclick="loadIv(true)">状態を更新</button>
-    </div>
     <div class="k-note" style="margin-top:10px">
-      書類はフォルダ (買主 / 契約番号(VO) / IV / 作業場所) に保存します。無いフォルダは作ります。<br>
-      写真 ZIP がフォルダに無ければ、書類と一緒に品目ごとの写真見本 (バラ) をコピーします。KSO 申請はパソコンの <b>「2_KSO申請」</b> で行います (KSO の新規作成・入力・アップロードはブラウザからはできないため)。申請の進み具合はこの表に出ます。
+      書類はフォルダ (買主 / 契約番号(VO) / IV / 作業場所) に保存します。無いフォルダは作ります。申請の進み具合は申請アプリが書類フォルダに書き、この画面に出ます (申請中は 20 秒ごとに更新)。
     </div>
   </div>
+
+  <details class="k-card" id="k-install">
+    <summary>③ 申請アプリのインストール (各自のパソコンで 1 回だけ) <span class="sub" id="k-app-ver" style="font-weight:400"></span></summary>
+    <ol class="k-steps">
+      <li><button class="k-btn s" onclick="downloadApp()">⬇ 申請アプリをダウンロード (LEENAI_KSO.exe)</button><br>
+        <span class="sub">Edge で「一般的にダウンロードされていません」と出たら「…」→「保存」→「保持する」。</span></li>
+      <li>ダウンロードした <b>LEENAI_KSO.exe</b> をダブルクリック。<br>
+        <span class="sub">「Windows によって PC が保護されました」と出たら「詳細情報」→「実行」(社内で作ったアプリのため)。</span></li>
+      <li>黒い画面で「インストールしますか?」→ <span class="k-key">y</span> → <span class="k-key">Enter</span>。</li>
+      <li>続けて KSO のパスワード登録: <span class="k-key">1</span> → <span class="k-key">Enter</span> → パスワードを 2 回 (入力しても表示されません)。<br>
+        <span class="sub">パスワードはこのパソコンの Windows 資格情報マネージャーにだけ保存されます。</span></li>
+      <li>完了。① の <b>KSO申請</b> を押すと「LEENAI KSO申請 を開きますか?」→「常に許可」にチェック →「開く」。</li>
+      <li>初めての申請では Edge が開くので、<b>COMPASS に自分のアカウントでログイン</b> (1 回だけ)。</li>
+    </ol>
+    <div class="k-note">
+      申請中は黒い画面に進み具合が出ます。派遣検査の場所ではプレス開始時間を聞かれます。最後に KSO の Partial 一覧で <b>Submit RFI</b> を押して Enter。<br>
+      新しい版が出たら: ダウンロードした exe をダブルクリック → <span class="k-key">2</span> (再インストール)。アンインストール: exe をダブルクリック → <span class="k-key">3</span>。<br>
+      パソコンに Python は不要です。<button class="k-btn2" onclick="setInstalled(true)">インストール済み (閉じる)</button>
+    </div>
+  </details>
+
   <div class="k-card">
     <h2>記録</h2>
     <div id="k-log"><span class="sub">—</span></div>
@@ -499,9 +541,10 @@ const KsoDocs = (() => {
   return { buildValues, makeIV, makePL, makeESL, insurance, sizeLabel, productNames, norm, fmtAmt, fmtN };
 })();
 
-/* ── C-02 KSO申請 (書類作成・申請状態) — 画面 ──
+/* ── C-02 KSO申請 (申請一覧・書類作成・申請) — 画面 v0.2.0 ──
    読み取り: COMPASS (Dataverse, 本人ログイン) / マスタ (SharePoint MASTER) / 書類フォルダ (SharePoint ★ INSPECTIONS)
-   書き込み: 書類フォルダへの PDF 保存とフォルダ作成だけ (COMPASS・KSO には書かない) */
+   書き込み: 書類フォルダへの PDF 保存とフォルダ作成だけ (COMPASS・KSO には書かない)
+   KSO 申請: 各自のパソコンの申請アプリ (LEENAI_KSO.exe) を leenai-kso:// リンクで起動する (アプリが KSO に入力・人が提出) */
 const KSO_FOOTER = '✦ Powered by LEENAI Automation System';
 const S = { M: null, d: null, x: null, parts: [], rows: [] };
 const $ = id => document.getElementById(id);
@@ -627,28 +670,34 @@ async function spBlob(path) {
   return r.ok ? r.blob() : null;
 }
 
-/* 書類フォルダ: {inspection_sp_path}/{買主略称}/{契約番号}({VO})/{IV}[/{作業場所}] — 既存は空白・_ の違いを無視して使う (P1 inspection_folder と同じ) */
+/* 書類フォルダ: {inspection_sp_path}/{買主略称}/{契約番号}({VO})/{IV}[/{作業場所}] — 既存は空白・_ の違いを無視して使う (P1 inspection_folder と同じ)
+   フォルダ一覧は 1 回の読み込みの間だけ覚える (一覧表示で同じフォルダを何度も読まない) */
 const fkey = s => String(s).replace(/[\s　]+/g, '').replace(/_/g, '-').toUpperCase();
+let _kids = new Map();
+const kidsOf = path => { if (!_kids.has(path)) _kids.set(path, spChildren(path)); return _kids.get(path); };
 async function resolveFolder(part) {
-  const st = S.M.settings, d = S.d, vo = d.compass_vo.length === 1 ? d.compass_vo[0] : '';
-  const probs = [];
+  const d = S.d;
+  return resolveFolderFor({ buyer_code: S.x.buyer_code, contract: S.x.sale_contract_no || d.contract,   // フォルダは販売契約番号 (LRS-…)。S/I の番号は PO 番号のことがある
+    vo: d.compass_vo.length === 1 ? d.compass_vo[0] : '', vo_count: d.compass_vo.length, iv: d.iv, nParts: S.parts.length, part });
+}
+async function resolveFolderFor(c) {
+  const st = S.M.settings, probs = [];
   if (!st.inspection_sp_path) probs.push('settings の inspection_sp_path が空です');
-  if (!S.x.buyer_code) probs.push('COMPASS の買主略称がありません');
-  const contract = S.x.sale_contract_no || d.contract;   // フォルダは販売契約番号 (LRS-…)。S/I の番号は PO 番号のことがある
-  if (!contract) probs.push('COMPASS の販売契約番号がありません');
-  if (!vo) probs.push('COMPASS S/I の VO 番号が 1 つに決まりません');
+  if (!c.buyer_code) probs.push('COMPASS の買主略称がありません');
+  if (!c.contract) probs.push('COMPASS の販売契約番号がありません');
+  if (!c.vo) probs.push('COMPASS S/I の VO 番号が 1 つに決まりません');
   if (probs.length) return { path: null, missing: [], probs };
-  const want = [[S.x.buyer_code, (n, w) => fkey(n) === fkey(w)],
-    [`${contract}(${vo})`, n => fkey(n).includes(`(${fkey(vo)})`) && fkey(n).startsWith(fkey(contract))],
-    [d.iv, (n, w) => fkey(n) === fkey(w)]];
-  if (S.parts.length > 1) want.push([siteFolderName(part), (n, w) => fkey(n) === fkey(w)]);
+  const want = [[c.buyer_code, (n, w) => fkey(n) === fkey(w)],
+    [`${c.contract}(${c.vo})`, n => fkey(n).includes(`(${fkey(c.vo)})`) && fkey(n).startsWith(fkey(c.contract))],
+    [c.iv, (n, w) => fkey(n) === fkey(w)]];
+  if (c.nParts > 1) want.push([siteFolderName(c.part), (n, w) => fkey(n) === fkey(w)]);
   let cur = st.inspection_sp_path, exists = true;
   const missing = [];
   for (const [name, same] of want) {
     let hit = null;
     if (exists) {
-      const ch = await spChildren(cur);
-      hit = (ch || []).filter(c => c.folder).map(c => c.name).sort().find(n => same(n, name));
+      const ch = await kidsOf(cur);
+      hit = (ch || []).filter(c2 => c2.folder).map(c2 => c2.name).sort().find(n => same(n, name));
     }
     if (hit) cur += '/' + hit;
     else { exists = false; missing.push(name); cur += '/' + name; }
@@ -658,14 +707,15 @@ async function resolveFolder(part) {
 /* 写真見本 (フォルダに ZIP が無い時に P2 が使う): 品目ごとの kso_item photo_sample が バラ フォルダにあるか */
 let _samples = null;
 async function sampleStatus(part) {
+  if (!part.items) return { names: [], ok: null };              // 一覧 (品目を読まない) では見本は判定しない
   if (_samples === null) _samples = ((await spChildren(S.M.settings.photo_sample_sp_path || '')) || []).filter(f => f.file).map(f => f.name);
   const names = part.items.map(it => (S.M.item.find(r => N(r.item_code) === N(it)) || {}).photo_sample || '');
   return { names, ok: names.length > 0 && names.every(n => n && _samples.includes(n)) };
 }
-async function folderStatus(path, missing, part) {
-  const iv = S.d.iv, st = { IV: false, PL: false, ESL: false, ZIP: 0, kso: null, sample: await sampleStatus(part) };
+async function folderStatus(path, missing, part, iv = S.d.iv) {
+  const st = { IV: false, PL: false, ESL: false, ZIP: 0, kso: null, sample: await sampleStatus(part) };
   if (!path || missing.length) return st;
-  const files = (await spChildren(path)) || [];
+  const files = (await spChildren(path)) || [];             // 書類の有無は毎回読み直す (作成・申請の直後に反映)
   const names = files.filter(f => f.file).map(f => f.name);
   st.IV = names.includes(`${iv}_IV.pdf`); st.PL = names.includes(`${iv}_PL.pdf`); st.ESL = names.includes(`${iv}_ESL.pdf`);
   st.ZIP = names.filter(n => /\.zip$/i.test(n)).length;
@@ -690,7 +740,180 @@ const STEP = { created: '作成済', create_unknown: '⚠ 作成確認', rfi_fil
   rfi_saved: 'RFI 保存済', items_failed: '⚠ Items', items_saved: 'Items 済', docs_missing: '⚠ 書類 UP', docs_uploaded: '書類 UP 済',
   ready_to_submit: '提出待ち', submitted: '✅ 提出済' };
 function log(msg, cls = '') { const el = $('k-log'); el.insertAdjacentHTML('beforeend', `<div class="${cls}">${h(msg)}</div>`); el.scrollTop = el.scrollHeight; }
+const ksoText = ks => ks ? `${h(STEP[ks.step] || ks.step)}${ks.partial_no ? ` <span class="mono">${h(ks.vo || '')}-${h(ks.partial_no)}</span>` : ''}` : '<span class="no">未申請</span>';
+const docsOk = st => !!(st && st.IV && st.PL && st.ESL);
+/* KSO申請キーを押せるか: 書類 3 点がそろい、まだ提出していない */
+function applyBlock(st, probs = []) {
+  if (probs.length) return '作れない理由があります (値 を確認)';
+  if (!docsOk(st)) return '先に書類を作成してください';
+  if (st.kso && st.kso.step === 'submitted') return '提出済みです';
+  return '';
+}
 
+/* ======== ① 申請一覧 (COMPASS から自動: S/I に VO がある・ETD が今日以降) ======== */
+const L = { ivs: [], showDone: false };
+const isoDay = dt => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+const orF = (field, ids) => '(' + ids.map(id => `${field} eq ${id}`).join(' or ') + ')';
+async function dvIn(entity, field, ids, select, size = 20) {   // ids を 20 件ずつ OR で読む
+  const out = [];
+  for (let i = 0; i < ids.length; i += size) out.push(...await dv(`${entity}?$filter=${orF(field, ids.slice(i, i + size))}&$select=${select}`));
+  return out;
+}
+async function pool(items, n, fn) {                            // 同時に n 件まで
+  let k = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (k < items.length) { const it = items[k++]; await fn(it); } }));
+}
+async function loadList() {
+  LEENAI.loading.show('申請一覧を読み込み中…');
+  try {
+    if (!S.M) await loadMasters();
+    _kids = new Map();
+    const back = parseInt(S.M.settings.list_etd_days_before || '0', 10) || 0;
+    const from = isoDay(new Date(Date.now() - back * 864e5));
+    const bk = (await dv(`cr49f_bookings?$filter=(cr49f_etd ge ${from} or crcf9_bl_etd ge ${from}) and cr49f_invoice_no ne null&$select=cr49f_bookingid,cr49f_invoice_no,cr49f_etd,crcf9_bl_etd,cr49f_main_ship_name,_cr49f_sale_contract_id_value`))
+      .filter(b => b._cr49f_sale_contract_id_value && String(b.cr49f_invoice_no || '').trim());
+    const scids = [...new Set(bk.map(b => b._cr49f_sale_contract_id_value))];
+    LEENAI.loading.update(`S/I の VO を確認中 (${scids.length} 契約)`);
+    const vos = {};
+    for (const s of await dvIn('cr49f_s_is', '_cr49f_sale_contract_id_value', scids, '_cr49f_sale_contract_id_value,crcf9_vo_no')) {
+      const v = cleanVo(s.crcf9_vo_no);
+      if (v) (vos[s._cr49f_sale_contract_id_value] = vos[s._cr49f_sale_contract_id_value] || new Set()).add(v);
+    }
+    const keep = bk.filter(b => vos[b._cr49f_sale_contract_id_value]);
+    const kscids = [...new Set(keep.map(b => b._cr49f_sale_contract_id_value))];
+    const sc = Object.fromEntries((await dvIn('cr49f_sale_contracts', 'cr49f_sale_contractid', kscids, 'cr49f_sale_contractid,cr49f_sale_contract_no,_cr49f_buyer_id_value')).map(r => [r.cr49f_sale_contractid, r]));
+    const byIds = [...new Set(Object.values(sc).map(r => r._cr49f_buyer_id_value).filter(Boolean))];
+    const by = Object.fromEntries((await dvIn('cr49f_buyers', 'cr49f_buyerid', byIds, 'cr49f_buyerid,cr49f_buyer')).map(r => [r.cr49f_buyerid, r.cr49f_buyer || '']));
+    LEENAI.loading.update(`コンテナを確認中 (${keep.length} IV)`);
+    const cts = await dvIn('crcf9_container_informations', '_crcf9_booking_id_value', keep.map(b => b.cr49f_bookingid),
+      '_crcf9_booking_id_value,crcf9_work_date,crcf9_work_time,_crcf9_parker_plant_id_value', 15);
+    const pids = [...new Set(cts.map(c => c._crcf9_parker_plant_id_value).filter(Boolean))];
+    const pname = Object.fromEntries((await dvIn('crcf9_packer_plants', 'crcf9_packer_plantid', pids, 'crcf9_packer_plantid,crcf9_plant')).map(r => [r.crcf9_packer_plantid, r.crcf9_plant || '']));
+    L.ivs = keep.map(b => {
+      const s1 = sc[b._cr49f_sale_contract_id_value] || {}, vset = [...vos[b._cr49f_sale_contract_id_value]];
+      const g = {};
+      for (const c of cts.filter(c => c._crcf9_booking_id_value === b.cr49f_bookingid)) {
+        const pid = c._crcf9_parker_plant_id_value || '';
+        const x = g[pid] = g[pid] || { plant_id: pid, plant: pname[pid] || fv(c, '_crcf9_parker_plant_id_value') || '(作業場所なし)', ct_count: 0, dates: new Set() };
+        x.ct_count++; if (c.crcf9_work_date) x.dates.add(String(c.crcf9_work_date).slice(0, 10));
+      }
+      const sites = Object.values(g).map(x => ({ ...x, dates: [...x.dates].sort(), st: null, f: null }));
+      return { iv: String(b.cr49f_invoice_no).trim().toUpperCase(), etd: String(b.crcf9_bl_etd || b.cr49f_etd || '').slice(0, 10), vessel: b.cr49f_main_ship_name || '',
+        buyer_code: by[s1._cr49f_buyer_id_value] || '', contract: s1.cr49f_sale_contract_no || '', vo: vset.length === 1 ? vset[0] : '', vo_count: vset.length, sites };
+    }).filter(r => r.sites.length);
+    LEENAI.loading.update('書類フォルダと申請状態を確認中…');
+    const jobs = L.ivs.flatMap(r => r.sites.map(s2 => [r, s2]));
+    let n = 0;
+    await pool(jobs, 4, async ([r, s2]) => { await siteStatus(r, s2); LEENAI.loading.update(`書類フォルダと申請状態を確認中… ${++n}/${jobs.length}`); });
+    renderList();
+    $('k-list-note').textContent = `${new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })} 更新 ・ ETD ${from} 以降・S/I に VO がある IV ${L.ivs.length} 件`;
+  } catch (e) { log('⚠ 一覧: ' + e.message, 'err'); LEENAI.toast(e.message, 'error'); }
+  finally { LEENAI.loading.hide(); }
+}
+async function siteStatus(r, s2) {
+  try {
+    s2.f = await resolveFolderFor({ buyer_code: r.buyer_code, contract: r.contract, vo: r.vo, iv: r.iv, nParts: r.sites.length, part: s2 });
+    s2.st = await folderStatus(s2.f.path, s2.f.missing, s2, r.iv);
+  } catch (e) { s2.f = { path: null, missing: [], probs: [e.message] }; s2.st = null; }
+}
+const siteDone = s2 => !!(s2.st && s2.st.kso && s2.st.kso.step === 'submitted');
+function listSortKey(r) {
+  const open = r.sites.filter(s2 => !siteDone(s2));
+  const first = open.flatMap(s2 => s2.dates).sort()[0] || r.etd || '9999';
+  return (open.length ? '0' : '1') + first + r.etd + r.iv;
+}
+function renderList() {
+  const rows = [...L.ivs].sort((a, b) => listSortKey(a).localeCompare(listSortKey(b)));
+  const done = rows.filter(r => r.sites.every(siteDone));
+  const show = L.showDone ? rows : rows.filter(r => !r.sites.every(siteDone));
+  const ok = b => b ? '<span class="ok">✓</span>' : '<span class="no">—</span>';
+  $('k-list').innerHTML = show.length ? show.map(r => r.sites.map((s2, j) => {
+    const st = s2.st, probs = (s2.f && s2.f.probs) || [], blk = applyBlock(st, probs);
+    const ivCell = j ? '' : `<td rowspan="${r.sites.length}" class="iv"><b class="mono">${h(r.iv)}</b><br><span class="sub">${h(r.buyer_code)} ・ ${h(r.contract)}<br>VO ${h(r.vo || (r.vo_count > 1 ? '複数 ⚠' : '—'))} ・ ETD ${h(r.etd)}</span><br><button class="k-btn2" data-iv="${h(r.iv)}" onclick="openIv(this.dataset.iv)">詳細</button></td>`;
+    return `<tr class="${r.sites.every(siteDone) ? 'done' : ''}">${ivCell}
+      <td><b>${h(s2.plant)}</b><br><span class="sub">${s2.ct_count} 本</span></td>
+      <td class="sub">${s2.dates.map(x => x.slice(5).replace('-', '/')).join('<br>') || '—'}</td>
+      <td class="c">${st ? ok(st.IV) : '?'}</td><td class="c">${st ? ok(st.PL) : '?'}</td><td class="c">${st ? ok(st.ESL) : '?'}</td>
+      <td>${probs.length ? `<span class="err" title="${h(probs.join(' / '))}">⚠ 確認</span>` : ksoText(st && st.kso)}</td>
+      <td class="btns"><button class="k-btn s" data-iv="${h(r.iv)}" data-pid="${h(s2.plant_id)}" onclick="listDocs(this.dataset.iv, this.dataset.pid)" ${probs.length ? 'disabled' : ''}>書類作成</button>
+        <button class="k-btn s go" data-iv="${h(r.iv)}" data-pid="${h(s2.plant_id)}" onclick="listApply(this.dataset.iv, this.dataset.pid)" ${blk ? `disabled title="${h(blk)}"` : ''}>KSO申請</button></td></tr>`;
+  }).join('')).join('') : `<tr><td colspan="8" class="sub">${L.ivs.length ? 'すべて提出済みです' : '対象の IV がありません'}</td></tr>`;
+  $('k-done-toggle').textContent = L.showDone ? '提出済みを隠す' : `提出済みも表示 (${done.length})`;
+}
+function toggleDone() { L.showDone = !L.showDone; renderList(); }
+async function refreshListIv(iv) {                             // 1 IV の状態だけ読み直す
+  const r = L.ivs.find(x => x.iv === iv);
+  if (!r) return;
+  _kids = new Map();
+  for (const s2 of r.sites) await siteStatus(r, s2);
+  renderList();
+}
+async function openIv(iv) {
+  $('k-iv').value = iv;
+  await loadIv();
+  $('k-detail').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+async function listDocs(iv, plantId) {
+  if (!S.d || S.d.iv !== iv) { $('k-iv').value = iv; await loadIv(); }
+  if (!S.d || S.d.iv !== iv) return;                          // 読み込めなかった (理由は記録に出ている)
+  const i = S.rows.findIndex(r => r.p.plant_id === plantId);
+  if (i < 0) { LEENAI.toast('この作業場所が見つかりません (COMPASS が変わった可能性)。一覧を更新してください', 'warn'); return; }
+  await makeDocs([i]);
+}
+function listApply(iv, plantId) {
+  const r = L.ivs.find(x => x.iv === iv), s2 = r && r.sites.find(x => x.plant_id === plantId);
+  launchApply(iv, plantId, s2 ? s2.plant : '');
+}
+
+/* ======== KSO 申請 (各自のパソコンの申請アプリを起動) ======== */
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const polls = {};
+function launchApply(iv, plantId, plant) {
+  if (!/^[A-Z0-9][A-Z0-9\-]{1,30}$/.test(iv) || !GUID.test(plantId)) { LEENAI.toast('IV・作業場所の形が正しくありません', 'error'); return; }
+  const a = document.createElement('a');
+  a.href = `leenai-kso://apply?iv=${encodeURIComponent(iv)}&plant=${encodeURIComponent(plantId)}`;
+  document.body.appendChild(a); a.click(); a.remove();
+  log(`▶ ${iv} ${plant}: 申請アプリを起動しました (黒い画面で進みます。確認ダイアログで OK を押すと KSO に作成)`);
+  LEENAI.toast('申請アプリを起動します。起動しない時は ③ のインストールを確認してください', 'ok');
+  startPoll(iv, plantId);
+}
+function startPoll(iv, plantId) {                              // 申請の進み具合を 20 秒ごとに読み直す (最大 40 分)
+  const key = iv + '|' + plantId;
+  clearInterval(polls[key]);
+  let n = 0;
+  polls[key] = setInterval(async () => {
+    if (++n > 120) { clearInterval(polls[key]); return; }
+    try {
+      await refreshListIv(iv);
+      if (S.d && S.d.iv === iv) await refreshDetail();
+      const r = L.ivs.find(x => x.iv === iv), s2 = r && r.sites.find(x => x.plant_id === plantId);
+      if (s2 && siteDone(s2)) { clearInterval(polls[key]); log(`✅ ${iv} ${s2.plant}: 提出済み`, 'ok'); }
+    } catch (e) { /* 次の回で読み直す */ }
+  }, 20000);
+}
+
+/* ======== ③ 申請アプリのインストール ======== */
+async function downloadApp() {
+  const p = S.M && S.M.settings.app_download_sp_path;
+  if (!p) { LEENAI.toast('settings の app_download_sp_path が空です', 'error'); return; }
+  try {
+    const r = await gfetch(GRAPH + LEENAI.SP.DRIVE_ID + '/root:/' + spEnc(p) + '?$select=name,size,@microsoft.graph.downloadUrl');
+    if (r.status === 404) { LEENAI.toast('アプリがまだ置かれていません (担当者に連絡してください)', 'warn'); return; }
+    if (!r.ok) throw new Error('ダウンロード ' + r.status);
+    const j = await r.json();
+    const url = j['@microsoft.graph.downloadUrl'];
+    if (!url) throw new Error('ダウンロード先を取得できません');
+    const a = document.createElement('a'); a.href = url; a.download = j.name || 'LEENAI_KSO.exe';
+    document.body.appendChild(a); a.click(); a.remove();
+    log(`⬇ ${j.name} (${Math.round((j.size || 0) / 1048576)} MB) をダウンロード`);
+  } catch (e) { LEENAI.toast(e.message, 'error'); }
+}
+function setInstalled(v) {
+  try { localStorage.setItem('leenai_kso_app_installed', v ? '1' : ''); } catch (e) { /* 保存できなくても動く */ }
+  $('k-install').open = !v;
+}
+
+/* ======== ② IV の詳細 ======== */
 async function loadIv(keepLog = false) {
   const iv = $('k-iv').value.trim().toUpperCase();
   if (!/^[A-Z0-9\-]+$/.test(iv)) { LEENAI.toast('IV 番号を入力してください', 'warn'); return; }
@@ -699,6 +922,7 @@ async function loadIv(keepLog = false) {
   LEENAI.loading.show('COMPASS とマスタを読み込み中…');
   try {
     if (!S.M) await loadMasters();
+    _kids = new Map();
     const { d, x } = await readCompass(iv);
     S.d = d; S.x = x; S.parts = groupPartials(d);
     $('k-head').innerHTML = `<b>${h(iv)}</b> ・ 契約 ${h(x.sale_contract_no || '—')} ・ PO ${h(d.contract || '—')} ・ VO ${h(d.compass_vo.join(', ') || '—')} ・ 買主 ${h(x.buyer_code)} ・ ${h(d.vessel)} ・ ETD ${h(d.etd)} ・ ${S.parts.length} 作業場所`;
@@ -710,33 +934,42 @@ async function loadIv(keepLog = false) {
       S.rows.push({ p, f, v, probs: f.probs.concat(probs), st: await folderStatus(f.path, f.missing, p) });
     }
     render();
-  } catch (e) { log('⚠ ' + e.message, 'err'); LEENAI.toast(e.message, 'error'); }
+  } catch (e) { S.d = null; log('⚠ ' + e.message, 'err'); LEENAI.toast(e.message, 'error'); }
   finally { LEENAI.loading.hide(); }
+}
+async function refreshDetail() {                               // 詳細の書類・申請状態だけ読み直す (COMPASS は読み直さない)
+  _kids = new Map();
+  for (const r of S.rows) {
+    r.f = await resolveFolder(r.p);
+    r.st = await folderStatus(r.f.path, r.f.missing, r.p);
+  }
+  render();
 }
 
 function render() {
   const ok = b => b ? '<span class="ok">✓</span>' : '<span class="no">—</span>';
   $('k-rows').innerHTML = S.rows.map((r, i) => {
     const dates = r.p.dates.map(g => `${g.date.slice(5).replace('-', '/')} ${g.times.size ? [...g.times].join(' / ') : '(時間なし)'} ${g.item} ${g.count}本`).join('<br>');
-    const ks = r.st.kso;
-    const kso = ks ? `${h(STEP[ks.step] || ks.step)}${ks.partial_no ? ` <span class="mono">${h(ks.vo || '')}-${h(ks.partial_no)}</span>` : ''}` : '<span class="no">未申請</span>';
     const folder = r.f.path ? h(r.f.path.split('/').slice(-3).join(' / ')) + (r.f.missing.length ? ` <span class="badge">新規 ${r.f.missing.length}</span>` : '') : '<span class="err">決められません</span>';
+    const blk = applyBlock(r.st, r.probs);
     return `<tr class="${r.probs.length ? 'bad' : ''}">
-      <td><input type="checkbox" class="k-sel" data-i="${i}" ${r.probs.length ? 'disabled' : ''}></td>
       <td><b>${h(r.p.plant)}</b></td>
       <td>${r.p.ct_count} 本<br><span class="sub">${h(r.p.items.join(', '))}</span></td>
       <td class="sub">${dates}</td>
       <td class="sub">${folder}</td>
       <td class="c">${ok(r.st.IV)}</td><td class="c">${ok(r.st.PL)}</td><td class="c">${ok(r.st.ESL)}</td><td class="c">${r.st.ZIP ? '<span class="ok">' + r.st.ZIP + '</span>' : r.st.sample.ok ? `<span class="sub" title="写真見本 (バラ)">見本<br>${h(r.st.sample.names.join(', '))}</span>` : `<span class="err" title="kso_item の photo_sample を登録するか、フォルダに写真 ZIP を入れてください">なし</span>`}</td>
-      <td>${kso}</td>
-      <td><button class="k-btn2" onclick="toggleDetail(${i})">値</button></td></tr>
-      <tr id="k-det-${i}" class="det" style="display:none"><td colspan="11">${detail(r)}</td></tr>`;
+      <td>${ksoText(r.st.kso)}</td>
+      <td class="btns"><button class="k-btn s" onclick="makeDocs([${i}])" ${r.probs.length ? 'disabled' : ''}>書類作成</button>
+        <button class="k-btn s go" onclick="launchApply(S.d.iv, S.rows[${i}].p.plant_id, S.rows[${i}].p.plant)" ${blk ? `disabled title="${h(blk)}"` : ''}>KSO申請</button>
+        <button class="k-btn2" onclick="toggleDetail(${i})">値</button></td></tr>
+      <tr id="k-det-${i}" class="det" style="display:none"><td colspan="10">${detail(r)}</td></tr>`;
   }).join('');
 }
 function detail(r) {
   const v = r.v, F = KsoDocs.fmtAmt, N2 = KsoDocs.fmtN;
   const probs = r.probs.length ? `<div class="err">⚠ 作れません: ${r.probs.map(h).join(' / ')}</div>` : '';
   const items = v.items.map(it => `${h(it.name)} — ${it.count} 本 ${it.bales} 包 ${F(it.weight)} MT × ${it.price} = ${F(it.amount)}<br><span class="sub">ESL: ${h(it.esl_name || '—')}</span>`).join('<br>');
+  const ks = r.st.kso;
   return `${probs}<table class="kv">
     <tr><th>保存先</th><td class="mono">${h(r.f.path || '—')}${r.f.missing.length ? `<br><span class="sub">新しく作る: ${h(r.f.missing.join(' / '))}</span>` : ''}</td></tr>
     <tr><th>買主 / ESL 輸入者</th><td>${h(v.buyer)} / ${h(v.esl_importer)}</td></tr>
@@ -746,13 +979,16 @@ function detail(r) {
     <tr><th>港</th><td>${h(v.pol)} → ${h(v.pod)}</td></tr>
     <tr><th>品目</th><td>${items}</td></tr>
     <tr><th>金額 (US$)</th><td>合計 ${F(v.total)} ・ 運賃 ${N2(v.freight)} ・ 保険 ${v.insurance} ・ FOB ${N2(v.fob)}</td></tr>
-    <tr><th>署名</th><td>${h(v.signer)} (${h(v.title)}) ・ VO ${h(v.vo || '—')}</td></tr></table>`;
+    <tr><th>署名</th><td>${h(v.signer)} (${h(v.title)}) ・ VO ${h(v.vo || '—')}</td></tr>
+    ${ks ? `<tr><th>KSO 申請</th><td>${ksoText(ks)} ・ ${h(ks.by || '')} ・ ${h(String(ks.updated_at || '').replace('T', ' '))} <span class="sub">${h(ks.tool || '')}</span></td></tr>` : ''}</table>`;
 }
 function toggleDetail(i) { const el = $('k-det-' + i); el.style.display = el.style.display === 'none' ? '' : 'none'; }
 
-async function makeDocs() {
-  const sel = [...document.querySelectorAll('.k-sel:checked')].map(c => S.rows[+c.dataset.i]);
-  if (!sel.length) { LEENAI.toast('作業場所を選んでください', 'warn'); return; }
+async function makeDocs(idx) {
+  const want = (idx || S.rows.map((_, i) => i)).map(i => S.rows[i]).filter(Boolean);
+  want.filter(r => r.probs.length).forEach(r => log(`⚠ ${r.p.plant}: 作れません — ${r.probs.join(' / ')}`, 'err'));
+  const sel = want.filter(r => !r.probs.length);
+  if (!sel.length) { LEENAI.toast('作れません (理由は「記録」と「値」に出ています)', 'warn'); return; }
   const over = sel.filter(r => r.st.IV || r.st.PL || r.st.ESL).map(r => r.p.plant);
   if (over.length && !confirm(`次の作業場所には既に書類があります。上書きしますか?\n${over.join('\n')}`)) return;
   LEENAI.loading.show('書類を作成中…');
@@ -783,20 +1019,35 @@ async function makeDocs() {
     LEENAI.toast('書類を作成しました', 'ok');
   } catch (e) { log('⚠ ' + e.message, 'err'); LEENAI.toast(e.message, 'error'); }
   finally { LEENAI.loading.hide(); }
-  await loadIv(true);
+  await refreshDetail();
+  await refreshListIv(S.d.iv);
 }
 
-function startTool() {
+/* C-02 の「KSO申請」タブ (iframe) の中で開かれた時: 自分の見出しを隠し、高さを親に知らせる (同じ origin だけ) */
+function embedMode() {
+  if (window.top === window.self) return;
+  document.body.classList.add('k-embed');
+  const send = () => parent.postMessage({ type: 'leenai-kso-height', height: document.documentElement.scrollHeight }, location.origin);
+  new ResizeObserver(send).observe(document.body);
+  send();
+}
+
+async function startTool() {
+  embedMode();
   $('k-iv').addEventListener('keydown', e => { if (e.key === 'Enter') loadIv(); });
-  $('k-iv').focus();
+  let inst = '';
+  try { inst = localStorage.getItem('leenai_kso_app_installed') || ''; } catch (e) { /* 読めなくても動く */ }
+  $('k-install').open = !inst;
+  await loadList();
+  if (S.M) $('k-app-ver').textContent = S.M.settings.app_version ? 'v' + S.M.settings.app_version : '';
 }
 
 LEENAI.init({
   sys: 'C-02',
-  name: 'KSO申請 書類作成',
-  version: '0.1.3',
-  date: '2026-12-04',
-  desc: 'COMPASS から KSO 申請用の PROFORMA INVOICE・PACKING LIST・ESL を作成し、申請状態を一覧します',
+  name: 'KSO申請',
+  version: '0.2.0',
+  date: '2026-12-08',
+  desc: '申請が必要な IV を COMPASS から自動で並べ、書類 (IV・PL・ESL) の作成と KSO 申請 (各自のパソコンの申請アプリ) を行います',
   onReady: startTool,
 });
 </script>

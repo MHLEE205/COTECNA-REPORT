@@ -89,10 +89,10 @@
   <details class="k-card" id="k-install">
     <summary>③ 申請アプリのインストール (各自のパソコンで 1 回だけ) <span class="sub" id="k-app-ver" style="font-weight:400"></span></summary>
     <ol class="k-steps">
-      <li><button class="k-btn s" onclick="downloadApp()">⬇ 申請アプリをダウンロード (LEENAI_KSO.exe)</button><br>
-        <span class="sub">Edge で「一般的にダウンロードされていません」と出たら「…」→「保存」→「保持する」。</span></li>
-      <li>ダウンロードした <b>LEENAI_KSO.exe</b> をダブルクリック。<br>
-        <span class="sub">「Windows によって PC が保護されました」と出たら「詳細情報」→「実行」(社内で作ったアプリのため)。</span></li>
+      <li>エクスプローラーで同期フォルダ <b>古紙 \ -. AI 活用 \ KSO_APP</b> を開き、<b>LEENAI_KSO.exe</b> をダブルクリック。<br>
+        <span class="sub">古紙 フォルダが無い時は、SharePoint「leenearsite1 → ドキュメント」で「同期」してください (パスは C:\Users\自分\株式会社 リニア\leenearsite1 - ドキュメント\古紙)。<br>
+        同期フォルダから開けない時だけ: <button class="k-btn2" onclick="downloadApp()">⬇ ダウンロード</button> (Edge の警告は「…」→「保存」→「保持する」)</span></li>
+      <li>「Windows によって PC が保護されました」と出たら「詳細情報」→「実行」(社内で作ったアプリのため)。</li>
       <li>黒い画面で「インストールしますか?」→ <span class="k-key">y</span> → <span class="k-key">Enter</span>。</li>
       <li>続けて KSO のパスワード登録: <span class="k-key">1</span> → <span class="k-key">Enter</span> → パスワードを 2 回 (入力しても表示されません)。<br>
         <span class="sub">パスワードはこのパソコンの Windows 資格情報マネージャーにだけ保存されます。</span></li>
@@ -101,7 +101,7 @@
     </ol>
     <div class="k-note">
       申請中は黒い画面に進み具合が出ます。派遣検査の場所ではプレス開始時間を聞かれます。最後に KSO の Partial 一覧で <b>Submit RFI</b> を押して Enter。<br>
-      新しい版が出たら: ダウンロードした exe をダブルクリック → <span class="k-key">2</span> (再インストール)。アンインストール: exe をダブルクリック → <span class="k-key">3</span>。<br>
+      申請のコードは KSO_APP\code から毎回読むので、ふだんの更新は何もしなくて大丈夫です。アプリ本体の更新を知らされた時だけ: KSO_APP の exe をダブルクリック → <span class="k-key">2</span> (再インストール)。アンインストール: exe をダブルクリック → <span class="k-key">3</span>。<br>
       パソコンに Python は不要です。<button class="k-btn2" onclick="setInstalled(true)">インストール済み (閉じる)</button>
     </div>
   </details>
@@ -297,8 +297,9 @@ const KsoDocs = (() => {
   /* 1 Partial 分の値と、止める理由 (probs) */
   function buildValues(M, d, x, part, staffMail, today = new Date()) {
     const st = M.settings, probs = [];
-    const decl = M.declarant.find(r => norm(r.staff_mail) === norm(staffMail));
-    if (!decl) probs.push(`kso_declarant に ${staffMail} がありません`);
+    const who = String(st.declarant_fixed_mail || '').trim() || staffMail;   // settings declarant_fixed_mail があれば誰が作っても その人の名前・署名
+    const decl = M.declarant.find(r => norm(r.staff_mail) === norm(who));
+    if (!decl) probs.push(`kso_declarant に ${who} がありません`);
     const signer = String(decl?.doc_signer_name || '').trim();
     if (decl && !signer) probs.push('kso_declarant の doc_signer_name (書類の署名者名) が空です');
     const wantSino = String(st.doc_si_sino || '').trim();
@@ -1108,7 +1109,7 @@ function parentLeenai() {
 const KSO_INIT = {
   sys: 'C-02',
   name: 'KSO申請',
-  version: '0.2.2',
+  version: '0.2.3',
   date: '2026-12-08',
   desc: '申請が必要な IV を COMPASS から自動で並べ、書類 (IV・PL・ESL) の作成と KSO 申請 (各自のパソコンの申請アプリ) を行います',
   onReady: startTool,

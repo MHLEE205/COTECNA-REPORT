@@ -547,6 +547,9 @@ const KsoDocs = (() => {
    書き込み: 書類フォルダへの PDF 保存とフォルダ作成だけ (COMPASS・KSO には書かない)
    KSO 申請: 各自のパソコンの申請アプリ (LEENAI_KSO.exe) を leenai-kso:// リンクで起動する (アプリが KSO に入力・人が提出) */
 const KSO_FOOTER = '✦ Powered by LEENAI Automation System';
+/* 使う LEENAI: ふだんは自分の画面のもの。C-02 のタブ (iframe) の中では親画面 (C-02) のもの (下の boot で差し替え)
+   leenai-common.js が LEENAI を const で宣言していても差し替えられるよう、ここでは LX を通して使う */
+let LX = typeof LEENAI !== 'undefined' ? LEENAI : window.LEENAI;
 const S = { M: null, d: null, x: null, parts: [], rows: [] };
 const $ = id => document.getElementById(id);
 const h = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -554,8 +557,8 @@ const N = KsoDocs.norm;
 
 /* ── COMPASS (読み取りのみ) ── */
 async function dv(path) {
-  const tok = await LEENAI.auth.token('dataverse');
-  let url = LEENAI.DV_URL + '/api/data/v9.2/' + path, out = [];
+  const tok = await LX.auth.token('dataverse');
+  let url = LX.DV_URL + '/api/data/v9.2/' + path, out = [];
   while (url) {
     const r = await fetch(url, { headers: { Authorization: 'Bearer ' + tok, Accept: 'application/json', 'OData-Version': '4.0',
       Prefer: 'odata.maxpagesize=5000,odata.include-annotations="OData.Community.Display.V1.FormattedValue"' } });
@@ -636,12 +639,12 @@ function siteFolderName(part) {
 const GRAPH = 'https://graph.microsoft.com/v1.0/drives/';
 const spEnc = p => p.split('/').map(encodeURIComponent).join('/');
 async function gfetch(url, opt = {}) {
-  const tok = await LEENAI.auth.token('graph');
+  const tok = await LX.auth.token('graph');
   opt.headers = Object.assign({ Authorization: 'Bearer ' + tok }, opt.headers || {});
   return fetch(url, opt);
 }
 async function spChildren(path) {
-  let url = GRAPH + LEENAI.SP.DRIVE_ID + '/root:/' + spEnc(path) + ':/children?$select=name,folder,file,size&$top=200', out = [];
+  let url = GRAPH + LX.SP.DRIVE_ID + '/root:/' + spEnc(path) + ':/children?$select=name,folder,file,size&$top=200', out = [];
   while (url) {
     const r = await gfetch(url);
     if (r.status === 404) return null;
@@ -651,23 +654,23 @@ async function spChildren(path) {
   return out;
 }
 async function spMkdir(parent, name) {
-  const r = await gfetch(GRAPH + LEENAI.SP.DRIVE_ID + '/root:/' + spEnc(parent) + ':/children', {
+  const r = await gfetch(GRAPH + LX.SP.DRIVE_ID + '/root:/' + spEnc(parent) + ':/children', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, folder: {}, '@microsoft.graph.conflictBehavior': 'fail' }) });
   if (!r.ok && r.status !== 409) throw new Error(`フォルダ作成 ${name}: ${r.status}`);
 }
 async function spPut(path, bytes, type) {
-  const r = await gfetch(GRAPH + LEENAI.SP.DRIVE_ID + '/root:/' + spEnc(path) + ':/content', { method: 'PUT', headers: { 'Content-Type': type }, body: bytes });
+  const r = await gfetch(GRAPH + LX.SP.DRIVE_ID + '/root:/' + spEnc(path) + ':/content', { method: 'PUT', headers: { 'Content-Type': type }, body: bytes });
   if (!r.ok) throw new Error(`保存 ${path.split('/').pop()}: ${r.status}`);
 }
 async function spCopy(src, destFolder, name) {
-  const r = await gfetch(GRAPH + LEENAI.SP.DRIVE_ID + '/root:/' + spEnc(src) + ':/copy', {
+  const r = await gfetch(GRAPH + LX.SP.DRIVE_ID + '/root:/' + spEnc(src) + ':/copy', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ parentReference: { driveId: LEENAI.SP.DRIVE_ID, path: '/drive/root:/' + destFolder }, name }) });
+    body: JSON.stringify({ parentReference: { driveId: LX.SP.DRIVE_ID, path: '/drive/root:/' + destFolder }, name }) });
   if (!r.ok && r.status !== 202) throw new Error(`写真見本のコピー ${name}: ${r.status}`);
 }
 async function spBlob(path) {
-  const r = await gfetch(GRAPH + LEENAI.SP.DRIVE_ID + '/root:/' + spEnc(path) + ':/content');
+  const r = await gfetch(GRAPH + LX.SP.DRIVE_ID + '/root:/' + spEnc(path) + ':/content');
   return r.ok ? r.blob() : null;
 }
 
@@ -726,13 +729,13 @@ async function folderStatus(path, missing, part, iv = S.d.iv) {
 
 /* ── マスタ ── */
 async function loadMasters() {
-  const g = n => LEENAI.master.get('kso_' + n);
+  const g = n => LX.master.get('kso_' + n);
   const [settings, poi, declarant, esl_item, item] = await Promise.all([g('settings'), g('poi'), g('declarant'), g('esl_item'), g('item')]);
   S.M = { settings: Object.fromEntries(settings.map(r => [r.key, r.value || ''])), poi, declarant, esl_item, item };
 }
 async function loadImage(rel) {
   if (!rel) return null;
-  const b = await spBlob(LEENAI.SP.PATH.MASTER + '/' + rel.replace(/^\.?\//, ''));
+  const b = await spBlob(LX.SP.PATH.MASTER + '/' + rel.replace(/^\.?\//, ''));
   return b ? KsoPdf.decodeImage(b) : null;
 }
 
@@ -765,7 +768,7 @@ async function pool(items, n, fn) {                            // 同時に n �
   await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (k < items.length) { const it = items[k++]; await fn(it); } }));
 }
 async function loadList() {
-  LEENAI.loading.show('申請一覧を読み込み中…');
+  LX.loading.show('申請一覧を読み込み中…');
   try {
     if (!S.M) await loadMasters();
     _kids = new Map();
@@ -774,7 +777,7 @@ async function loadList() {
     const bk = (await dv(`cr49f_bookings?$filter=(cr49f_etd ge ${from} or crcf9_bl_etd ge ${from}) and cr49f_invoice_no ne null&$select=cr49f_bookingid,cr49f_invoice_no,cr49f_etd,crcf9_bl_etd,cr49f_main_ship_name,_cr49f_sale_contract_id_value`))
       .filter(b => b._cr49f_sale_contract_id_value && String(b.cr49f_invoice_no || '').trim());
     const scids = [...new Set(bk.map(b => b._cr49f_sale_contract_id_value))];
-    LEENAI.loading.update(`S/I の VO を確認中 (${scids.length} 契約)`);
+    LX.loading.update(`S/I の VO を確認中 (${scids.length} 契約)`);
     const vos = {};
     for (const s of await dvIn('cr49f_s_is', '_cr49f_sale_contract_id_value', scids, '_cr49f_sale_contract_id_value,crcf9_vo_no')) {
       const v = cleanVo(s.crcf9_vo_no);
@@ -785,7 +788,7 @@ async function loadList() {
     const sc = Object.fromEntries((await dvIn('cr49f_sale_contracts', 'cr49f_sale_contractid', kscids, 'cr49f_sale_contractid,cr49f_sale_contract_no,_cr49f_buyer_id_value')).map(r => [r.cr49f_sale_contractid, r]));
     const byIds = [...new Set(Object.values(sc).map(r => r._cr49f_buyer_id_value).filter(Boolean))];
     const by = Object.fromEntries((await dvIn('cr49f_buyers', 'cr49f_buyerid', byIds, 'cr49f_buyerid,cr49f_buyer')).map(r => [r.cr49f_buyerid, r.cr49f_buyer || '']));
-    LEENAI.loading.update(`コンテナを確認中 (${keep.length} IV)`);
+    LX.loading.update(`コンテナを確認中 (${keep.length} IV)`);
     const cts = await dvIn('crcf9_container_informations', '_crcf9_booking_id_value', keep.map(b => b.cr49f_bookingid),
       '_crcf9_booking_id_value,crcf9_work_date,crcf9_work_time,_crcf9_parker_plant_id_value', 15);
     const pids = [...new Set(cts.map(c => c._crcf9_parker_plant_id_value).filter(Boolean))];
@@ -804,14 +807,14 @@ async function loadList() {
         buyer_code: by[s1._cr49f_buyer_id_value] || '', contract: s1.cr49f_sale_contract_no || '', vo: vset.length === 1 ? vset[0] : '', vo_count: vset.length, sites };
     }).filter(r => r.sites.length);
     await loadDone();
-    LEENAI.loading.update('書類フォルダと申請状態を確認中…');
+    LX.loading.update('書類フォルダと申請状態を確認中…');
     const jobs = L.ivs.flatMap(r => r.sites.map(s2 => [r, s2]));
     let n = 0;
-    await pool(jobs, 4, async ([r, s2]) => { await siteStatus(r, s2); LEENAI.loading.update(`書類フォルダと申請状態を確認中… ${++n}/${jobs.length}`); });
+    await pool(jobs, 4, async ([r, s2]) => { await siteStatus(r, s2); LX.loading.update(`書類フォルダと申請状態を確認中… ${++n}/${jobs.length}`); });
     renderList();
     $('k-list-note').textContent = `${new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })} 更新 ・ ETD ${from} 以降・S/I に VO がある IV ${L.ivs.length} 件`;
-  } catch (e) { log('⚠ 一覧: ' + e.message, 'err'); LEENAI.toast(e.message, 'error'); }
-  finally { LEENAI.loading.hide(); }
+  } catch (e) { log('⚠ 一覧: ' + e.message, 'err'); LX.toast(e.message, 'error'); }
+  finally { LX.loading.hide(); }
 }
 async function siteStatus(r, s2) {
   try {
@@ -828,13 +831,13 @@ async function loadDone() {
   DONE.map = {}; DONE.ok = false;
   const p = S.M.settings.done_list_sp_path;
   if (!p) return;
-  const r = await gfetch(GRAPH + LEENAI.SP.DRIVE_ID + '/root:/' + spEnc(p) + ':/content');
+  const r = await gfetch(GRAPH + LX.SP.DRIVE_ID + '/root:/' + spEnc(p) + ':/content');
   if (r.ok) DONE.map = ((await r.json()) || {}).items || {};
   else if (r.status !== 404) throw new Error('完了リスト ' + r.status);
   DONE.ok = true;
 }
 async function saveDone(key, on) {                             // 読み直してから 1 件だけ変えて保存 (他の人の勾を消さない・同時保存は If-Match で検知して再試行)
-  const p = S.M.settings.done_list_sp_path, base = GRAPH + LEENAI.SP.DRIVE_ID + '/root:/' + spEnc(p);
+  const p = S.M.settings.done_list_sp_path, base = GRAPH + LX.SP.DRIVE_ID + '/root:/' + spEnc(p);
   for (let t = 0; t < 3; t++) {
     const meta = await gfetch(base);
     let etag = null, items = {};
@@ -843,7 +846,7 @@ async function saveDone(key, on) {                             // 読み直し�
       const c = await gfetch(base + ':/content');
       if (c.ok) items = ((await c.json()) || {}).items || {};
     } else if (meta.status !== 404) throw new Error('完了リスト ' + meta.status);
-    if (on) items[key] = { by: LEENAI.user.email || '', at: new Date().toISOString() }; else delete items[key];
+    if (on) items[key] = { by: LX.user.email || '', at: new Date().toISOString() }; else delete items[key];
     const body = JSON.stringify({ title: 'C-02 KSO申請 完了リスト', updated_at: new Date().toISOString(), items, footer: KSO_FOOTER }, null, 1);
     const w = await gfetch(base + ':/content', { method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, etag ? { 'If-Match': etag } : {}), body });
     if (w.ok) { DONE.map = items; return; }
@@ -853,7 +856,7 @@ async function saveDone(key, on) {                             // 読み直し�
 }
 async function toggleSiteDone(iv, pid, on) {
   try { await saveDone(doneKey(iv, pid), on); log(`${on ? '☑ 完了' : '☐ 完了を外す'}: ${iv}`); }
-  catch (e) { LEENAI.toast(e.message, 'error'); }
+  catch (e) { LX.toast(e.message, 'error'); }
   renderList();
 }
 function listSortKey(r) {
@@ -900,7 +903,7 @@ async function listDocs(iv, plantId) {
   if (!S.d || S.d.iv !== iv) { $('k-iv').value = iv; await loadIv(); }
   if (!S.d || S.d.iv !== iv) return;                          // 読み込めなかった (理由は記録に出ている)
   const i = S.rows.findIndex(r => r.p.plant_id === plantId);
-  if (i < 0) { LEENAI.toast('この作業場所が見つかりません (COMPASS が変わった可能性)。一覧を更新してください', 'warn'); return; }
+  if (i < 0) { LX.toast('この作業場所が見つかりません (COMPASS が変わった可能性)。一覧を更新してください', 'warn'); return; }
   await makeDocs([i]);
 }
 function listApply(iv, plantId) {
@@ -912,12 +915,12 @@ function listApply(iv, plantId) {
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const polls = {};
 function launchApply(iv, plantId, plant) {
-  if (!/^[A-Z0-9][A-Z0-9\-]{1,30}$/.test(iv) || !GUID.test(plantId)) { LEENAI.toast('IV・作業場所の形が正しくありません', 'error'); return; }
+  if (!/^[A-Z0-9][A-Z0-9\-]{1,30}$/.test(iv) || !GUID.test(plantId)) { LX.toast('IV・作業場所の形が正しくありません', 'error'); return; }
   const a = document.createElement('a');
   a.href = `leenai-kso://apply?iv=${encodeURIComponent(iv)}&plant=${encodeURIComponent(plantId)}`;
   document.body.appendChild(a); a.click(); a.remove();
   log(`▶ ${iv} ${plant}: 申請アプリを起動しました (黒い画面で進みます。確認ダイアログで OK を押すと KSO に作成)`);
-  LEENAI.toast('申請アプリを起動します。起動しない時は ③ のインストールを確認してください', 'ok');
+  LX.toast('申請アプリを起動します。起動しない時は ③ のインストールを確認してください', 'ok');
   startPoll(iv, plantId);
 }
 function startPoll(iv, plantId) {                              // 申請の進み具合を 20 秒ごとに読み直す (最大 40 分)
@@ -938,26 +941,26 @@ function startPoll(iv, plantId) {                              // 申請の進�
 /* ======== ③ 申請アプリのインストール ======== */
 async function downloadApp() {
   const p = S.M && S.M.settings.app_download_sp_path;
-  if (!p) { LEENAI.toast('settings の app_download_sp_path が空です', 'error'); return; }
+  if (!p) { LX.toast('settings の app_download_sp_path が空です', 'error'); return; }
   try {
-    const r = await gfetch(GRAPH + LEENAI.SP.DRIVE_ID + '/root:/' + spEnc(p));     // $select を付けると downloadUrl が返らないことがある
-    if (r.status === 404) { LEENAI.toast('アプリがまだ置かれていません (担当者に連絡してください)', 'warn'); return; }
+    const r = await gfetch(GRAPH + LX.SP.DRIVE_ID + '/root:/' + spEnc(p));     // $select を付けると downloadUrl が返らないことがある
+    if (r.status === 404) { LX.toast('アプリがまだ置かれていません (担当者に連絡してください)', 'warn'); return; }
     if (!r.ok) throw new Error('ダウンロード ' + r.status);
     const j = await r.json(), name = j.name || 'LEENAI_KSO.exe';
     let url = j['@microsoft.graph.downloadUrl'], tmp = false;
     if (!url) {                                                // 予備: ファイル本体を読んでから保存
-      LEENAI.loading.show(`${name} を読み込み中… (${Math.round((j.size || 0) / 1048576)} MB)`);
+      LX.loading.show(`${name} を読み込み中… (${Math.round((j.size || 0) / 1048576)} MB)`);
       try {
-        const b = await gfetch(GRAPH + LEENAI.SP.DRIVE_ID + '/root:/' + spEnc(p) + ':/content');
+        const b = await gfetch(GRAPH + LX.SP.DRIVE_ID + '/root:/' + spEnc(p) + ':/content');
         if (!b.ok) throw new Error('ダウンロード ' + b.status);
         url = URL.createObjectURL(await b.blob()); tmp = true;
-      } finally { LEENAI.loading.hide(); }
+      } finally { LX.loading.hide(); }
     }
     const a = document.createElement('a'); a.href = url; a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
     if (tmp) setTimeout(() => URL.revokeObjectURL(url), 60000);
     log(`⬇ ${name} (${Math.round((j.size || 0) / 1048576)} MB) をダウンロード`);
-  } catch (e) { LEENAI.toast(e.message, 'error'); }
+  } catch (e) { LX.toast(e.message, 'error'); }
 }
 function setInstalled(v) {
   try { localStorage.setItem('leenai_kso_app_installed', v ? '1' : ''); } catch (e) { /* 保存できなくても動く */ }
@@ -967,10 +970,10 @@ function setInstalled(v) {
 /* ======== ② IV の詳細 ======== */
 async function loadIv(keepLog = false) {
   const iv = $('k-iv').value.trim().toUpperCase();
-  if (!/^[A-Z0-9\-]+$/.test(iv)) { LEENAI.toast('IV 番号を入力してください', 'warn'); return; }
+  if (!/^[A-Z0-9\-]+$/.test(iv)) { LX.toast('IV 番号を入力してください', 'warn'); return; }
   if (!keepLog) $('k-log').innerHTML = '';
   $('k-rows').innerHTML = ''; $('k-head').textContent = '';
-  LEENAI.loading.show('COMPASS とマスタを読み込み中…');
+  LX.loading.show('COMPASS とマスタを読み込み中…');
   try {
     if (!S.M) await loadMasters();
     _kids = new Map();
@@ -979,14 +982,14 @@ async function loadIv(keepLog = false) {
     $('k-head').innerHTML = `<b>${h(iv)}</b> ・ 契約 ${h(x.sale_contract_no || '—')} ・ PO ${h(d.contract || '—')} ・ VO ${h(d.compass_vo.join(', ') || '—')} ・ 買主 ${h(x.buyer_code)} ・ ${h(d.vessel)} ・ ETD ${h(d.etd)} ・ ${S.parts.length} 作業場所`;
     S.rows = []; _samples = null;
     for (const p of S.parts) {
-      LEENAI.loading.update(`フォルダ確認: ${p.plant}`);
+      LX.loading.update(`フォルダ確認: ${p.plant}`);
       const f = await resolveFolder(p);
-      const { v, probs } = KsoDocs.buildValues(S.M, d, x, p, LEENAI.user.email);
+      const { v, probs } = KsoDocs.buildValues(S.M, d, x, p, LX.user.email);
       S.rows.push({ p, f, v, probs: f.probs.concat(probs), st: await folderStatus(f.path, f.missing, p) });
     }
     render();
-  } catch (e) { S.d = null; log('⚠ ' + e.message, 'err'); LEENAI.toast(e.message, 'error'); }
-  finally { LEENAI.loading.hide(); }
+  } catch (e) { S.d = null; log('⚠ ' + e.message, 'err'); LX.toast(e.message, 'error'); }
+  finally { LX.loading.hide(); }
 }
 async function refreshDetail() {                               // 詳細の書類・申請状態だけ読み直す (COMPASS は読み直さない)
   _kids = new Map();
@@ -1039,22 +1042,22 @@ async function makeDocs(idx) {
   const want = (idx || S.rows.map((_, i) => i)).map(i => S.rows[i]).filter(Boolean);
   want.filter(r => r.probs.length).forEach(r => log(`⚠ ${r.p.plant}: 作れません — ${r.probs.join(' / ')}`, 'err'));
   const sel = want.filter(r => !r.probs.length);
-  if (!sel.length) { LEENAI.toast('作れません (理由は「記録」と「値」に出ています)', 'warn'); return; }
+  if (!sel.length) { LX.toast('作れません (理由は「記録」と「値」に出ています)', 'warn'); return; }
   const over = sel.filter(r => r.st.IV || r.st.PL || r.st.ESL).map(r => r.p.plant);
   if (over.length && !confirm(`次の作業場所には既に書類があります。上書きしますか?\n${over.join('\n')}`)) return;
-  LEENAI.loading.show('書類を作成中…');
+  LX.loading.show('書類を作成中…');
   try {
     const st = S.M.settings;
     const img = { logo: await loadImage(st.doc_logo_image), sign: null };
     for (const r of sel) {
-      LEENAI.loading.update(`${r.p.plant}: フォルダ`);
+      LX.loading.update(`${r.p.plant}: フォルダ`);
       if (r.f.missing.length) {                      // 足りないフォルダを上から順に作る
         let base = r.f.path.split('/').slice(0, -r.f.missing.length).join('/');
         for (const name of r.f.missing) { await spMkdir(base, name); base += '/' + name; log(`📁 フォルダ作成: ${name}`); }
       }
       img.sign = await loadImage(r.v.signature);
       for (const [k, fn] of [['IV', KsoDocs.makeIV], ['PL', KsoDocs.makePL], ['ESL', KsoDocs.makeESL]]) {
-        LEENAI.loading.update(`${r.p.plant}: ${k}`);
+        LX.loading.update(`${r.p.plant}: ${k}`);
         const bytes = await fn(st, r.v, img, KSO_FOOTER).bytes();
         await spPut(`${r.f.path}/${S.d.iv}_${k}.pdf`, bytes, 'application/pdf');
       }
@@ -1067,9 +1070,9 @@ async function makeDocs(idx) {
         }
       }
     }
-    LEENAI.toast('書類を作成しました', 'ok');
-  } catch (e) { log('⚠ ' + e.message, 'err'); LEENAI.toast(e.message, 'error'); }
-  finally { LEENAI.loading.hide(); }
+    LX.toast('書類を作成しました', 'ok');
+  } catch (e) { log('⚠ ' + e.message, 'err'); LX.toast(e.message, 'error'); }
+  finally { LX.loading.hide(); }
   await refreshDetail();
   await refreshListIv(S.d.iv);
 }
@@ -1093,14 +1096,38 @@ async function startTool() {
   if (S.M) $('k-app-ver').textContent = S.M.settings.app_version ? 'v' + S.M.settings.app_version : '';
 }
 
-LEENAI.init({
+/* C-02 の「KSO申請」タブ (iframe) の中では自分でログインしない (Microsoft のログイン画面は iframe に出せない)。
+   同じサイトの親画面 (C-02) がログイン済みなら、その LEENAI (トークン・ユーザー・マスタ・トースト) をそのまま使う */
+function parentLeenai() {
+  try {
+    if (window.top === window.self) return null;
+    const P = window.parent.LEENAI;
+    return P && P.auth && P.user && P.user.email ? P : null;
+  } catch (e) { return null; }                       // 別のサイトから iframe で開かれた時は使わない
+}
+const KSO_INIT = {
   sys: 'C-02',
   name: 'KSO申請',
-  version: '0.2.1',
+  version: '0.2.2',
   date: '2026-12-08',
   desc: '申請が必要な IV を COMPASS から自動で並べ、書類 (IV・PL・ESL) の作成と KSO 申請 (各自のパソコンの申請アプリ) を行います',
   onReady: startTool,
-});
+};
+(function boot() {
+  const P = parentLeenai();
+  if (P) {
+    LX = P;
+    for (const a of window.parent.document.documentElement.attributes)   // テーマ (dark・light など) を親と同じに
+      if (a.name === 'class' || a.name.startsWith('data-')) document.documentElement.setAttribute(a.name, a.value);
+    document.getElementById('app').style.display = '';
+    startTool();
+  } else if (window.top !== window.self) {
+    document.getElementById('app').style.display = '';
+    document.getElementById('app').innerHTML = '<div class="k-main"><div class="k-card">C-02 にログインしてから「KSO申請」タブを開いてください。<br><a href="kso.html" target="_blank" rel="noopener">別のタブで開く</a></div></div>';
+  } else {
+    LEENAI.init(KSO_INIT);
+  }
+})();
 </script>
 </body>
 </html>

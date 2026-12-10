@@ -235,31 +235,33 @@ body{min-height:100vh;font-size:13px;}
 </div>
 
 <script>
-/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.11 (2026-12-01)
+/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.13 (2026-12-10)
+   v15.13: 操作が反応しない時に理由を表示 — 処理中の写真クリック · リスト再照会後の書類選択 · 選択操作のエラーを画面 (トースト) と記録に出す ·
+           onclick に入れるキー (groupKey) を JSON 文字列 + 属性エスケープに (レポート作成 · AI 分類 · 判定は変更なし)
    v15.1: VAN 写真をセル幅に収める (1 ページ 6 枚) · BALING の日付 = その組を検査した CT の作業日 (CHECK LIST の Checked 順)
    v15.11: 業者がファイル名で付けた区分を守る — FUJI「梱包」= ヤード · 「バラ」「ベーラー」= 開梱 · 「検査員」(v14.1 の FUJI 規則 · ベーラーは D5) · KANEKO も同じ仕組み
-   v15.10: 形님と 1 項目ずつ決めた内容 (2026-12-01) —
+   v15.10: 형님と 1 項目ずつ決めた内容 (2026-12-01) —
           BALING 検査員 = 検査員が主役 · 背景が古紙/ベール (遠くの小さな人 · コンテナ前は除く) · 紙が VO-Partial と合う写真を優先して最初の 1 枚 (決定 1 · 2-A)
           AI の答えの照合は ID で · ファイル名はゆるく (v15.8 の KANEKO · FUJI 回帰の修正)
           検査番号の無い BALING セットは IV の Partial が 1 つのときだけ自動で使う (項目 8)
-          ※ 組の作り方 · 日付 · 品目 などは v14.1 で実務に使われてきた方式のまま (形님 2026-12-01 「그렇게 해줘」)
+          ※ 組の作り方 · 日付 · 品目 などは v14.1 で実務に使われてきた方式のまま (형님 2026-12-01 「그렇게 해줘」)
    v15.9: BALING が足りなくても「未完成のまま作成」(空欄 · ファイル名 _BALING_未完成) · 写真選びで PC の写真を追加できる
-          (NA2610-14 P24 FUJI: 業者は送ったが C-01 が開梱 · 検査員の写真を受け取れず、BALING が作れない状態だった — 形님 「원천 봉쇄는 문제」)
+          (NA2610-14 P24 FUJI: 業者は送ったが C-01 が開梱 · 検査員の写真を受け取れず、BALING が作れない状態だった — 형님 「원천 봉쇄는 문제」)
    v15.8: BALING 分類の根本対策 (NA2611-05 P10: 再梱包 13 枚中 5 枚 · 検査員 0 枚) — 比べて見分ける方式はそのまま、
           ① 業者区分 (C-01 zip_kind: OOMOTO のプレス/バラ) ごとに並べて比べる · 1 回 最大 24 枚 · KANEKO のファイル名 (検査済み/開梱/ヤード/検査員) も手がかり
           ② 答えは ID + ファイル名で受け取り 全部そろっているか確認 (ずれたら聞き直し)
           ③ 自己確認: 再梱包 · 開梱が検査数に足りない / 検査員が無いときは、候補だけを絞って聞き直す · 検査員の紙 (VO-Partial) を照合 (違えば黄)
-   v15.7: 急ぎの対応 (形님 2026-11-30「일단은 급한대로 직원이 선택할 수 있게」) — AI の分類は v15.6 のまま。
+   v15.7: 急ぎの対応 (형님 2026-11-30「일단은 급한대로 직원이 선택할 수 있게」) — AI の分類は v15.6 のまま。
           ① BALING の写真を人が選べる (ヤード全景 · 検査員 · 各組の開梱/再梱包 · 組の追加/削除)
           ② 検査書類を選べる (_書類 の PDF · PC の PDF)
-          (NA2611-05 P10: 再梱包 RIMG6381〜6393 · 検査員 RIMG9132 を AI が取れなかった件の自動化の改善は翌日 形님と決める)
+          (NA2611-05 P10: 再梱包 RIMG6381〜6393 · 検査員 RIMG9132 を AI が取れなかった件の自動化の改善は翌日 형님と決める)
    v15.6: COTECNA seal 記録のキーを IV | Partial | CT に (コンテナ再使用で上書きしない) · SEAL 出所 · 最初の保存日時 · Excel に出所と保存日時
    v15.5: リストに「検査書類」列 (✅ この Partial の書類あり / △ 書類はあるが不明 / ❌ この Partial の書類なし · AI を使わない)
    v15.4: 토르 実データ検証の結果 — 1 PDF に複数 Partial · 検査員の紙の食い違いは黄 · BALING の答えの長さ · 品目は CT の CHECK LIST から · 検査場所の業者名重複
    v15.3: COMPASS でコンテナ番号が未入力の CT を CT として扱わない (空の番号が _書類 フォルダに当たっていた) · 写真フォルダは CT 番号の形 (英字4+数字7) のものだけ
    v15.2: Word の段落既定 (後 8pt · 1.08 行) で VAN が 1 ページ 4 枚になる問題 → 文書の段落既定を前後 0 · 1 行に固定
    v15.0: 写真 = SharePoint PHOTO_V2 を Graph で読む (フォルダ選択・業者別分岐・ファイル名規則を廃止)。
-          CT 番号 = COMPASS (形님 決定 D1)。CT の順番 = COTECNA 検査書類 (CHECK LIST) の順 (D2)。
+          CT 番号 = COMPASS (형님 決定 D1)。CT の順番 = COTECNA 検査書類 (CHECK LIST) の順 (D2)。
           開梱/再梱包の組 = 検査書類の検査数ちょうど (D3)・同じ grade どうし (D4)。
           圧縮機の中に古紙が散らばる写真も open_bale (D5)。日付の無い写真には検査日を入れる (D6)。
           写真分類 = Opus を TOOL の中で (D9・D11)。番号照合 (seal・コンテナ番号・検査番号の紙) で人の確認を赤だけに (D10)。
@@ -277,7 +279,7 @@ const SLOT_ORDER=['empty','half','full','right_door','inspector','cotecna_seal']
 const SLOT_CAPTIONS={empty:'Empty container',half:'Half load container',full:'Full load container',right_door:'Right door closed, with Container No.',inspector:'Inspector with closed container',cotecna_seal:'Cotecna container seal, closed up'};
 const SLOT_JA={empty:'空',half:'半積',full:'満載',right_door:'右扉',inspector:'検査員',cotecna_seal:'COTECNA シール'};
 /* v15.1: 写真の幅をセルの中 (5316 − 余白 216 = 5100 dxa) に収める。v15.0 まではセルより 0.18cm 広く、
-   右端 (日付) が切れる · Word では列が広がって 1 ページに 6 枚収まらない原因 (形님 指摘 2026-11-21) */
+   右端 (日付) が切れる · Word では列が広がって 1 ページに 6 枚収まらない原因 (형님 指摘 2026-11-21) */
 const IMG_CX=3200400,IMG_CY=2400300;
 const GRAPH_BASE='https://graph.microsoft.com/v1.0/';
 const IMG_RE=/\.(jpe?g|png)$/i;
@@ -299,6 +301,8 @@ function commonMissing(){
 }
 
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+/* v15.13: onclick などの属性に入れる JS 文字列 (キーに ' " & < があっても壊れない) */
+function jsArg(s){return esc(JSON.stringify(String(s==null?'':s)));}
 function toggleStep(id){const el=document.getElementById(id);if(!el)return;el.classList.toggle('open');}
 function log(msg,type){const box=document.getElementById('logBox');if(!box)return;const d=document.createElement('div');if(type)d.className='log-'+type;d.textContent=msg;box.appendChild(d);box.scrollTop=box.scrollHeight;}
 function flog(msg,type){const box=document.getElementById('fetchLog');if(!box)return;box.style.display='block';const d=document.createElement('div');if(type)d.className='log-'+type;d.textContent=msg;box.appendChild(d);box.scrollTop=box.scrollHeight;}
@@ -741,7 +745,7 @@ async function classifyVan(ctInfo,vo,partial){
 
 /* ── BALING (判断順: 人物 → 塊 → 散らばり · v14.1 + D5) ── */
 /* ── BALING (v15.8) ──
-   比べて見分ける方式はそのまま (形님: 「여러 장을 깔아 놓고 봐야 구분이 더 잘 된다」)。直した点:
+   比べて見分ける方式はそのまま (형님: 「여러 장을 깔아 놓고 봐야 구분이 더 잘 된다」)。直した点:
    (1) 業者が付けた区分 (C-01 の zip_kind: OOMOTO のプレス/バラ) ごとに並べて比べる · 1 回は最大 BALING_GROUP_MAX 枚
    (2) 答えは写真の ID とファイル名で受け取り、全部そろっているか確かめる (番号のずれを検出 · ずれたらその組を 1 回聞き直す)
    (3) 足りなければ「〜の写真を全部選んで」と絞って聞き直す (balingFind) — prepareBaling の自己確認
@@ -762,7 +766,7 @@ has_date: 写真に撮影日付の文字が写っているか。sharp: 写真の
 [{"id":"F01","file":"RIMG6385.JPG","type":"goods_yard|inspector|open_bale|rebale|other","item":"OMG","has_date":true,"sharp":4,"board":null}]`;
 }
 /* v15.11: 業者がファイル名で付けた区分 (v14.1 の KANEKO 規則 1599〜1636 行 · FUJI 規則 1803〜1845 行 と同じ)
-   FUJI の「ベーラー」は v14.1 では捨てていたが、形님 決定 D5 (圧縮機の中に古紙が散らばる写真も open_bale) に従う */
+   FUJI の「ベーラー」は v14.1 では捨てていたが、형님 決定 D5 (圧縮機の中に古紙が散らばる写真も open_bale) に従う */
 function nameKind(name){
   const n=String(name||'').normalize('NFKC');
   if(/コンテナ/.test(n))return '';   /* VAN 用の写真名 (例 コンテナ全閉_検査員) は BALING の区分にしない */
@@ -1048,7 +1052,7 @@ async function prepareBaling(job,row,cotItems,kinds,docDates){
   const nDates=1;
   const best=t=>B.photos.filter(p=>p.type===t).sort((a,b)=>(b.sharp||0)-(a.sharp||0)||byName(a,b)).slice(0,nDates);
   B.goods=best('goods_yard');
-  /* v15.10 (形님 決定 2: A 案): 検査員は 紙が VO-Partial と合う写真を優先 → 最初の検査日の最初の 1 枚 (v14.1 と同じ順) */
+  /* v15.10 (형님 決定 2: A 案): 検査員は 紙が VO-Partial と合う写真を優先 → 最初の検査日の最初の 1 枚 (v14.1 と同じ順) */
   B.insp=B.photos.filter(p=>p.type==='inspector').sort((a,b)=>((boardOk(a.board,row.voNo,row.partial)===true)?0:1)-((boardOk(b.board,row.voNo,row.partial)===true)?0:1)||String(setYmd(a.setName)||'').localeCompare(String(setYmd(b.setName)||''))||byName(a,b)).slice(0,nDates);
   /* 検査員の紙 (VO-Partial) を照合 — 違っても止めない (業者の書き間違いがある · v15.4 と同じ) */
   if(B.insp[0]&&B.insp[0].board&&boardOk(B.insp[0].board,row.voNo,row.partial)===false)addIssue(job,'yellow',`BALING 検査員の紙 「${B.insp[0].board}」 が ${row.voNo}-${row.partial} と違います (業者の書き間違いの可能性)`);
@@ -1151,27 +1155,27 @@ function renderJob(job){
   if(job.issues.length){
     h+='<ul class="issues">'+job.issues.map(i=>{
       const cls=i.ack?'done':i.level;
-      const btn=(i.level==='red'&&!i.hard&&!i.ack&&job.state!=='run')?` <button class="btn btn-ghost btn-sm" onclick="ackIssue('${esc(r.groupKey)}','${i.id}')">確認した (このまま)</button>`:'';
+      const btn=(i.level==='red'&&!i.hard&&!i.ack&&job.state!=='run')?` <button class="btn btn-ghost btn-sm" onclick="ackIssue(${jsArg(r.groupKey)},${jsArg(i.id)})">確認した (このまま)</button>`:'';
       return `<li class="${cls}">${i.level==='red'?'●':'▲'} ${esc(i.text)}${btn}</li>`;}).join('')+'</ul>';
   }
   if(job.state!=='run'&&job.issues.some(i=>i.kind==='doc')){
     /* v15.7: 検査書類を選ぶ (_書類 の PDF · PC の PDF) */
-    const K=esc(r.groupKey),opts=(job.docItems||[]).map(d=>`<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('');
-    h+=`<div class="filter-bar"><label>検査書類を選ぶ</label>${opts?`<select class="inp" onchange="chooseDoc('${K}',this.value,this.options[this.selectedIndex].text)" aria-label="_書類 の PDF"><option value="">_書類 の PDF…</option>${opts}</select>`:''}
-      <label class="btn btn-ghost btn-sm" style="cursor:pointer;">PC の PDF を選ぶ<input type="file" accept="application/pdf" style="display:none" onchange="chooseDocFile('${K}',this.files[0])"></label>
+    const K=jsArg(r.groupKey),opts=(job.docItems||[]).map(d=>`<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('');
+    h+=`<div class="filter-bar"><label>検査書類を選ぶ</label>${opts?`<select class="inp" onchange="chooseDoc(${K},this.value,this.options[this.selectedIndex].text)" aria-label="_書類 の PDF"><option value="">_書類 の PDF…</option>${opts}</select>`:''}
+      <label class="btn btn-ghost btn-sm" style="cursor:pointer;">PC の PDF を選ぶ<input type="file" accept="application/pdf" style="display:none" onchange="chooseDocFile(${K},this.files[0])"></label>
       <span class="hint" style="margin:0;">選ぶとこの件だけ作り直します</span></div>`;
   }
   if(job.state!=='run'){
-    h+=`<div class="filter-bar"><label>検査場所</label><input class="inp" style="width:280px;" value="${esc(job.place)}" onchange="setPlace('${esc(r.groupKey)}',this.value)" aria-label="検査場所"></div>`;
+    h+=`<div class="filter-bar"><label>検査場所</label><input class="inp" style="width:280px;" value="${esc(job.place)}" onchange="setPlace(${jsArg(r.groupKey)},this.value)" aria-label="検査場所"></div>`;
   }
   job.cts.forEach((c,ci)=>{
     h+=`<div class="ct-block"><div class="ct-title">${ci+1}. ${esc(c.ctNo)} <small>${esc(c.date)} · 写真 ${c.photos.length} 枚 (${esc(c.where||'—')})</small>
-      <small>COTECNA SEAL</small><input class="inp" style="width:120px;" value="${esc(c.seal)}" onchange="setSeal('${esc(r.groupKey)}',${ci},this.value)" aria-label="${esc(c.ctNo)} COTECNA シール番号">
+      <small>COTECNA SEAL</small><input class="inp" style="width:120px;" value="${esc(c.seal)}" onchange="setSeal(${jsArg(r.groupKey)},${ci},this.value)" aria-label="${esc(c.ctNo)} COTECNA シール番号">
       <small>${esc(c.sealSrc)}${c.reads&&c.reads.seal?' · 写真 '+esc(c.reads.seal):''}${c.reads&&c.reads.board?' · 紙 '+esc(c.reads.board):''}</small></div><div class="slot-grid">`;
     SLOT_ORDER.forEach(s=>{
       const p=c.slots[s];
       const bad=job.issues.some(i=>i.ct===c.ctNo&&i.slot===s&&i.level==='red'&&!i.ack);
-      h+=`<div class="slot ${p?(bad?'red':'ok'):'red'}" tabindex="0" role="button" aria-label="${esc(c.ctNo)} ${SLOT_JA[s]} を選び直す" onclick="openPicker('${esc(r.groupKey)}',${ci},'${s}')" onkeydown="if(event.key==='Enter')openPicker('${esc(r.groupKey)}',${ci},'${s}')">
+      h+=`<div class="slot ${p?(bad?'red':'ok'):'red'}" tabindex="0" role="button" aria-label="${esc(c.ctNo)} ${SLOT_JA[s]} を選び直す" onclick="openPicker(${jsArg(r.groupKey)},${ci},'${s}')" onkeydown="if(event.key==='Enter')openPicker(${jsArg(r.groupKey)},${ci},'${s}')">
         ${p?`<img src="${imgSrc(p)}" alt="${esc(SLOT_JA[s])}">`:'<div class="none">なし</div>'}<div class="cap">${SLOT_JA[s]}${p?' · '+esc(p.name):''}</div></div>`;
     });
     h+='</div></div>';
@@ -1179,19 +1183,19 @@ function renderJob(job){
   const B=job.baling;
   if(job.state!=='run'&&(B.photos.length||Object.keys(B.need||{}).length)){
     const needTxt=Object.keys(B.need||{}).map(k=>(k||'品目不明')+' '+B.need[k]).join(' · ')||'不明';
-    const K=esc(r.groupKey),done=B.pairs.filter(x=>x.open&&x.rebale).length;
+    const K=jsArg(r.groupKey),done=B.pairs.filter(x=>x.open&&x.rebale).length;
     /* v15.7: どの写真もクリックで選び直せる (v14.1 と同じく人が必ず選べる) */
     const cell=(p,alt,call)=>`<div class="bcell" tabindex="0" role="button" aria-label="${alt} を選ぶ" onclick="${call}" onkeydown="if(event.key==='Enter'){${call}}">${p?`<img src="${imgSrc(p)}" alt="${alt}">`:'<div class="none">選ぶ</div>'}</div>`;
     h+=`<div class="ct-block"><div class="ct-title">BALING <small>写真 ${B.photos.length} 枚 · 検査数 ${esc(needTxt)} · 組 ${done} · 全景 ${B.goods.length} · 検査員 ${B.insp.length} · 写真をクリックすると選び直せます</small></div><div class="pair-grid">`;
-    h+=`<div class="pair ${B.goods.length?'':'need'}"><div class="imgs one">${cell(B.goods[0],'Goods at Yard',`openBalingPicker('${K}','goods',0)`)}</div><div class="cap">Goods at Yard · ${esc((B.goods[0]||{}).date||'')}</div></div>`;
-    h+=`<div class="pair ${B.insp.length?'':'need'}"><div class="imgs one">${cell(B.insp[0],'Inspector with Goods',`openBalingPicker('${K}','insp',0)`)}</div><div class="cap">Inspector · ${esc((B.insp[0]||{}).date||'')}</div></div>`;
-    B.pairs.forEach((x,i)=>{h+=`<div class="pair ${x.open&&x.rebale?'':'need'}"><div class="imgs">${cell(x.open,'Open bale '+(i+1),`openBalingPicker('${K}','open',${i})`)}${cell(x.rebale,'Re-bale '+(i+1),`openBalingPicker('${K}','rebale',${i})`)}</div><div class="cap">#${i+1} ${esc(x.item||'')} · ${esc(x.date||'')} <button class="btn btn-ghost btn-sm" style="padding:0 6px;" onclick="removePair('${K}',${i})" aria-label="組 ${i+1} を外す">×</button></div></div>`;});
-    h+=`</div><div class="mt8"><button class="btn btn-ghost btn-sm" onclick="addPair('${K}')">＋ 組を足す (開梱 · 再梱包を選ぶ)</button></div></div>`;
+    h+=`<div class="pair ${B.goods.length?'':'need'}"><div class="imgs one">${cell(B.goods[0],'Goods at Yard',`openBalingPicker(${K},'goods',0)`)}</div><div class="cap">Goods at Yard · ${esc((B.goods[0]||{}).date||'')}</div></div>`;
+    h+=`<div class="pair ${B.insp.length?'':'need'}"><div class="imgs one">${cell(B.insp[0],'Inspector with Goods',`openBalingPicker(${K},'insp',0)`)}</div><div class="cap">Inspector · ${esc((B.insp[0]||{}).date||'')}</div></div>`;
+    B.pairs.forEach((x,i)=>{h+=`<div class="pair ${x.open&&x.rebale?'':'need'}"><div class="imgs">${cell(x.open,'Open bale '+(i+1),`openBalingPicker(${K},'open',${i})`)}${cell(x.rebale,'Re-bale '+(i+1),`openBalingPicker(${K},'rebale',${i})`)}</div><div class="cap">#${i+1} ${esc(x.item||'')} · ${esc(x.date||'')} <button class="btn btn-ghost btn-sm" style="padding:0 6px;" onclick="removePair(${K},${i})" aria-label="組 ${i+1} を外す">×</button></div></div>`;});
+    h+=`</div><div class="mt8"><button class="btn btn-ghost btn-sm" onclick="addPair(${K})">＋ 組を足す (開梱 · 再梱包を選ぶ)</button></div></div>`;
   }
   if(job.state!=='run'){
     h+=`<div class="mt12" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">`;
-    if(!bl.length)h+=`<button class="btn btn-ok btn-sm" onclick="buildReports(S.jobs['${esc(r.groupKey)}'])">レポートを作り直す</button>`;
-    if(balingIncomplete(job)&&!job.forceBaling)h+=`<button class="btn btn-ghost btn-sm" onclick="forceBaling('${esc(r.groupKey)}')" title="足りない写真は空欄のまま作ります · ファイル名に 未完成">BALING を未完成のまま作成 (空欄あり)</button>`;
+    if(!bl.length)h+=`<button class="btn btn-ok btn-sm" onclick="buildReports(S.jobs[${jsArg(r.groupKey)}])">レポートを作り直す</button>`;
+    if(balingIncomplete(job)&&!job.forceBaling)h+=`<button class="btn btn-ghost btn-sm" onclick="forceBaling(${jsArg(r.groupKey)})" title="足りない写真は空欄のまま作ります · ファイル名に 未完成">BALING を未完成のまま作成 (空欄あり)</button>`;
     else h+=`<span class="hint" style="margin:0;">赤の項目を直すか「確認した」を押すとレポートを作ります</span>`;
     if(job.built)h+=job.built.map(d=>`<a class="dl-btn" href="${d.url}" download="${esc(d.name)}"><span><span class="dl-name">${esc(d.label)}</span><span class="dl-size">${(d.size/1024).toFixed(0)} KB · ${esc(d.name)}</span></span></a>`).join('');
     h+='</div>';
@@ -1200,10 +1204,23 @@ function renderJob(job){
   el.innerHTML=h;
 }
 function jobOf(key){return S.jobs[key];}
-function ackIssue(key,id){const j=jobOf(key);const i=j.issues.find(x=>x.id===id);if(i)i.ack=true;afterEdit(j);}
-function setPlace(key,v){const j=jobOf(key);j.place=v.trim();j.issues.filter(i=>i.kind==='place'&&i.level==='red').forEach(i=>{if(j.place)i.ack=true;});afterEdit(j);}
+/* ── v15.13: 操作が反応しない時は理由を画面に (トースト + 処理の記録) — 黙って終わる所を作らない ── */
+const MSG_BUSY='処理中です。終わってから選んでください。';
+const MSG_NOJOB='この件が見つかりません。リストから選び直してください。';
+const MSG_RELIST='リストを再照会したため、この件は選び直せません。リストから選び直してください。';
+function uiNotice(msg,type){
+  try{log(msg,type==='danger'?'err':'warn');}catch(e){console.error(e);}
+  try{if(window.LEENAI&&typeof LEENAI.toast==='function')LEENAI.toast(msg,type||'warn');}catch(e){console.error(e);}
+}
+function uiError(name,e){console.error('['+name+']',e);uiNotice('エラー: '+((e&&e.message)||String(e)),'danger');}
+/* 使える job か (無い · 処理中 = 理由を出して null) */
+function jobReady(key){const j=jobOf(key);if(!j){uiNotice(MSG_NOJOB);return null;}if(j.state==='run'){uiNotice(MSG_BUSY);return null;}return j;}
+/* 例外を画面に出す包み (同期 · Promise どちらも) */
+function safeUi(name,fn){return function(){try{const r=fn.apply(this,arguments);return (r&&typeof r.then==='function')?r.catch(e=>uiError(name,e)):r;}catch(e){uiError(name,e);}};}
+function ackIssue(key,id){const j=jobReady(key);if(!j)return;const i=j.issues.find(x=>x.id===id);if(i)i.ack=true;afterEdit(j);}
+function setPlace(key,v){const j=jobReady(key);if(!j)return;j.place=v.trim();j.issues.filter(i=>i.kind==='place'&&i.level==='red').forEach(i=>{if(j.place)i.ack=true;});afterEdit(j);}
 function setSeal(key,ci,v){
-  const j=jobOf(key),c=j.cts[ci];c.seal=normSeal(v);c.sealSrc='手入力';
+  const j=jobReady(key);if(!j)return;const c=j.cts[ci];c.seal=normSeal(v);c.sealSrc='手入力';
   j.issues.filter(i=>i.ct===c.ctNo&&i.slot==='cotecna_seal'&&i.level==='red').forEach(i=>{if(c.seal)i.ack=true;});afterEdit(j);
 }
 function afterEdit(j){j.state=blocking(j).length?'ng':'ok';renderJob(j);if(j.state==='ok')buildReports(j);}
@@ -1211,7 +1228,7 @@ function afterEdit(j){j.state=blocking(j).length?'ng':'ok';renderJob(j);if(j.sta
 /* 写真を選び直す (赤のときだけの手作業) */
 let PK=null;
 function openPicker(key,ci,slot){
-  const j=jobOf(key);if(!j||j.state==='run')return;
+  const j=jobReady(key);if(!j)return;
   const c=j.cts[ci];PKB=null;PK={key,ci,slot,last:document.activeElement};
   document.getElementById('pickerTitle').textContent=`${c.ctNo} · ${SLOT_JA[slot]} の写真を選ぶ`;
   document.getElementById('pickerGrid').innerHTML=c.photos.map((p,i)=>`<div tabindex="0" role="button" onclick="pickPhoto(${i})" onkeydown="if(event.key==='Enter')pickPhoto(${i})"><img src="${imgSrc(p)}" alt="${esc(p.name)}"><span>${esc(p.name)}</span></div>`).join('')||'<span class="hint">このフォルダに写真がありません</span>';
@@ -1220,7 +1237,7 @@ function openPicker(key,ci,slot){
 }
 function closePicker(){document.getElementById('picker').classList.remove('on');const l=(PK&&PK.last)||(PKB&&PKB.last);if(l&&l.focus)l.focus();PK=null;PKB=null;}
 function pickPhoto(i){
-  if(!PK)return;
+  if(!PK){uiNotice('写真の選択画面が閉じています。もう一度選んでください。');return;}
   const j=jobOf(PK.key),c=j.cts[PK.ci],p=c.photos[i];
   SLOT_ORDER.forEach(s=>{if(c.slots[s]===p)c.slots[s]=null;});
   c.slots[PK.slot]=p;c.hasDate[PK.slot]=true;
@@ -1245,7 +1262,7 @@ function balingCandidates(j,target){
   return list;
 }
 function openBalingPicker(key,target,idx){
-  const j=jobOf(key);if(!j||j.state==='run')return;
+  const j=jobReady(key);if(!j)return;
   if(PK)PK=null;
   const list=balingCandidates(j,target);
   PKB={key,target,idx,list,last:document.activeElement};
@@ -1257,7 +1274,7 @@ function openBalingPicker(key,target,idx){
   const first=pk.querySelector('.picker-grid div');if(first)first.focus();
 }
 function pickBalingPhoto(i){
-  if(!PKB)return;
+  if(!PKB){uiNotice('写真の選択画面が閉じています。もう一度選んでください。');return;}
   const j=jobOf(PKB.key),B=j.baling,p=PKB.list[i];
   if(p.hasDate==null)p.hasDate=true;
   if(PKB.target==='goods'){B.goods=[p];p.type='goods_yard';}
@@ -1267,14 +1284,14 @@ function pickBalingPhoto(i){
   recheckBaling(j);afterEdit(j);
 }
 function addPair(key){
-  const j=jobOf(key);if(!j)return;const B=j.baling;
+  const j=jobReady(key);if(!j)return;const B=j.baling;
   const items=Object.keys(B.need||{});
   const it=items.find(k=>(B.short||{})[k])||items[0]||'';
   B.pairs.push({open:null,rebale:null,item:it,num:null});
   recheckBaling(j);renderJob(j);
   openBalingPicker(key,'open',B.pairs.length-1);
 }
-function removePair(key,i){const j=jobOf(key);if(!j)return;j.baling.pairs.splice(i,1);recheckBaling(j);afterEdit(j);}
+function removePair(key,i){const j=jobReady(key);if(!j)return;j.baling.pairs.splice(i,1);recheckBaling(j);afterEdit(j);}
 /* ── v15.9: BALING を 未完成 のまま作る ── */
 function balingIncomplete(j){const B=j.baling;return !!(B&&(Object.keys(B.short||{}).length||!B.goods.length||!B.insp.length||!B.pairs.some(x=>x.open&&x.rebale)));}
 /* 検査数ぶんの組の枠を作る: 組になったもの → 残りの再梱包 · 開梱を順に (無いところは空欄) */
@@ -1293,7 +1310,7 @@ function draftPairs(B){
   return out;
 }
 function forceBaling(key){
-  const j=jobOf(key);if(!j)return;
+  const j=jobReady(key);if(!j)return;
   j.forceBaling=true;
   j.baling.pairs=draftPairs(j.baling);   /* 検査数ぶんの枠を画面にも出す (空欄はクリックで選べる) */
   recheckBaling(j);
@@ -1303,7 +1320,8 @@ function forceBaling(key){
 }
 /* ── v15.9: PC の写真を BALING の候補に足す (C-01 が受け取れなかった写真を担当者が補う) ── */
 async function addLocalBalingPhotos(files){
-  if(!PKB||!files||!files.length)return;
+  if(!files||!files.length)return;   /* ファイルを選ばずに閉じた = 何もしない (操作の取り消し) */
+  if(!PKB){uiNotice('写真の選択画面が閉じています。もう一度選んでください。');return;}
   const j=jobOf(PKB.key),B=j.baling;
   for(const f of files){
     if(!/^image\//.test(f.type||'')&&!IMG_RE.test(f.name))continue;
@@ -1318,7 +1336,8 @@ async function addLocalBalingPhotos(files){
 function chooseDoc(key,id,name){if(!id)return;S.forcedDoc=S.forcedDoc||{};S.forcedDoc[key]={id,name};return rerunJob(key);}
 function chooseDocFile(key,file){if(!file)return;S.forcedDoc=S.forcedDoc||{};S.forcedDoc[key]={file,name:file.name};return rerunJob(key);}
 async function rerunJob(key){
-  const row=S.inspList.find(r=>r.groupKey===key);if(!row)return;
+  const row=S.inspList.find(r=>r.groupKey===key);if(!row){uiNotice(MSG_RELIST);return;}
+  const cur=S.jobs[key];if(cur&&cur.state==='run'){uiNotice(MSG_BUSY);return;}
   try{await runJob(row);}catch(e){keyOrError(row,e);}
 }
 function keyOrError(row,e){
@@ -1326,6 +1345,12 @@ function keyOrError(row,e){
   if(j){addIssue(j,'red',(e.code==='KEY'?'':'処理エラー: ')+e.message,{hard:true,kind:e.code==='KEY'?'key':'error'});j.state='ng';renderJob(j);}
   log((e.code==='KEY'?'':'処理エラー: ')+e.message,'err');
 }
+/* v15.13: 画面から呼ぶ選択操作 = 例外を画面に出す (黙って終わらない) */
+openPicker=safeUi('openPicker',openPicker);pickPhoto=safeUi('pickPhoto',pickPhoto);
+openBalingPicker=safeUi('openBalingPicker',openBalingPicker);pickBalingPhoto=safeUi('pickBalingPhoto',pickBalingPhoto);
+addPair=safeUi('addPair',addPair);removePair=safeUi('removePair',removePair);forceBaling=safeUi('forceBaling',forceBaling);
+addLocalBalingPhotos=safeUi('addLocalBalingPhotos',addLocalBalingPhotos);chooseDoc=safeUi('chooseDoc',chooseDoc);chooseDocFile=safeUi('chooseDocFile',chooseDocFile);
+ackIssue=safeUi('ackIssue',ackIssue);setPlace=safeUi('setPlace',setPlace);setSeal=safeUi('setSeal',setSeal);
 
 /* ══════════ レポート作成 (VAN · BALING · D16) ══════════ */
 async function finalB64(p,date,hasDate){
@@ -1364,7 +1389,7 @@ async function buildReports(job){
       S.classifiedBaling={goods_yards:g,inspectors:ins,pairs,rebales:[],open_bales:[]};
       out.push({buf:buildBalingDocx(),name:name+'_BALING.docx',label:'BALING'});
     }else if(job.forceBaling){
-      /* v15.9: 写真が足りなくても 未完成 のまま作る (空欄は担当者が Word で直す) — 形님 2026-12-01
+      /* v15.9: 写真が足りなくても 未完成 のまま作る (空欄は担当者が Word で直す) — 형님 2026-12-01
          「없으면 없는 대로 일단 만들어져서 담당자가 수정을 하던 할 텐데 … 원천 봉쇄는 문제」 */
       const pairs=[];
       for(const x of draftPairs(B))pairs.push({open:x.open?await finalB64(x.open,x.date,x.open.hasDate):null,rebale:x.rebale?await finalB64(x.rebale,x.date,x.rebale.hasDate):null});
@@ -1409,7 +1434,7 @@ async function saveSealRecords(job){
     const now=new Date().toISOString(),r=job.row;
     const en=(job.place.split(' / ')[1]||'').trim();
     /* v15.6: 記録のキー = IV | Partial | CT (コンテナは別の船積みで再び使われるため、CT 番号だけのキーだと前の記録を上書きしてしまう)
-       形님 (2026-11-22): 「partial 別、業者別、日付別 cotecna seal 番号はちゃんと保管しなければ。後で使うことがある」
+       형님 (2026-11-22): 「partial 別、業者別、日付別 cotecna seal 番号はちゃんと保管しなければ。後で使うことがある」
        v15.5 までの CT キーの記録は、同じ IV · Partial のものだけ新しいキーへ移し、ほかはそのまま残す (削除しない) */
     job.cts.forEach(c=>{
       const key=sealKey(r.ivNo,r.partial,c.ctNo);
@@ -1470,13 +1495,13 @@ window.addEventListener('message',function(e){
 LEENAI.init({
   sys:'C-02',
   name:'COTECNAレポートツール',
-  version:'15.12',
-  date:'2026-12-08',
+  version:'15.13',
+  date:'2026-12-10',
   desc:'COMPASS・COTECNA 検査書類・SharePoint の写真から COTECNA 検査レポート (VAN・BALING) を作成します',
   onReady:startTool,
 });
 /* ── 以下は v14.1 の作成関数 (レポート様式 · D3)。v15.2: makeStylesXml に段落の既定 (前後 0 · 1 行) を追加 —
-   これが無いと Word が自分の既定 (後 8pt · 1.08 行) を使い、VAN が 1 ページ 4 枚になる (形님 指摘 · LibreOffice で再現確認) ── */
+   これが無いと Word が自分の既定 (後 8pt · 1.08 行) を使い、VAN が 1 ページ 4 枚になる (형님 指摘 · LibreOffice で再現確認) ── */
 function kanjiToNum(s){const m={'一':1,'二':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9,'十':10,'１':1,'２':2,'３':3,'４':4,'５':5,'６':6,'７':7,'８':8,'９':9};if(/^\d+$/.test(s))return parseInt(s);let r=0;for(const c of s){if(m[c])r+=m[c];}return r||1;}
 function xmlEsc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 function imgXml(rid,pid){return `<w:drawing><wp:inline><wp:extent cx="${IMG_CX}" cy="${IMG_CY}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${pid}" name="img${pid}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="0" name="img${pid}"/><pic:cNvPicPr><a:picLocks noChangeAspect="1"/></pic:cNvPicPr></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${IMG_CX}" cy="${IMG_CY}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>`;}

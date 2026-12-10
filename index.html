@@ -236,14 +236,15 @@ body{min-height:100vh;font-size:13px;}
 </div><!-- /app -->
 
 <script>
-/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.14 (2026-12-10)
+/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.15 (2026-12-10)
+   v15.15: 頭のコメントの表記だけ整理 (画面・動作の変更なし)
    v15.14: 写真選び (BALING「選ぶ」 · VAN の枠 · 組を足す) が画面に出なかった根本原因を修正 (REQ 0001 #1) — #picker を #app の外から中へ
            (共通の init が <body> 直下に付ける display:none が残っていた) · 開くときにインラインの display を消し、見えなければ理由を表示
    v15.13: 操作が反応しない時に理由を表示 — 処理中の写真クリック · リスト再照会後の書類選択 · 選択操作のエラーを画面 (トースト) と記録に出す ·
            onclick に入れるキー (groupKey) を JSON 文字列 + 属性エスケープに (レポート作成 · AI 分類 · 判定は変更なし)
    v15.1: VAN 写真をセル幅に収める (1 ページ 6 枚) · BALING の日付 = その組を検査した CT の作業日 (CHECK LIST の Checked 順)
    v15.11: 業者がファイル名で付けた区分を守る — FUJI「梱包」= ヤード · 「バラ」「ベーラー」= 開梱 · 「検査員」(v14.1 の FUJI 規則 · ベーラーは D5) · KANEKO も同じ仕組み
-   v15.10: 형님と 1 項目ずつ決めた内容 (2026-12-01) —
+   v15.10: 형님 と 1 項目ずつ決めた内容 (2026-12-01) —
           BALING 検査員 = 検査員が主役 · 背景が古紙/ベール (遠くの小さな人 · コンテナ前は除く) · 紙が VO-Partial と合う写真を優先して最初の 1 枚 (決定 1 · 2-A)
           AI の答えの照合は ID で · ファイル名はゆるく (v15.8 の KANEKO · FUJI 回帰の修正)
           検査番号の無い BALING セットは IV の Partial が 1 つのときだけ自動で使う (項目 8)
@@ -257,7 +258,7 @@ body{min-height:100vh;font-size:13px;}
    v15.7: 急ぎの対応 (형님 2026-11-30「일단은 급한대로 직원이 선택할 수 있게」) — AI の分類は v15.6 のまま。
           ① BALING の写真を人が選べる (ヤード全景 · 検査員 · 各組の開梱/再梱包 · 組の追加/削除)
           ② 検査書類を選べる (_書類 の PDF · PC の PDF)
-          (NA2611-05 P10: 再梱包 RIMG6381〜6393 · 検査員 RIMG9132 を AI が取れなかった件の自動化の改善は翌日 형님と決める)
+          (NA2611-05 P10: 再梱包 RIMG6381〜6393 · 検査員 RIMG9132 を AI が取れなかった件の自動化の改善は翌日 형님 と決める)
    v15.6: COTECNA seal 記録のキーを IV | Partial | CT に (コンテナ再使用で上書きしない) · SEAL 出所 · 最初の保存日時 · Excel に出所と保存日時
    v15.5: リストに「検査書類」列 (✅ この Partial の書類あり / △ 書類はあるが不明 / ❌ この Partial の書類なし · AI を使わない)
    v15.4: 토르 実データ検証の結果 — 1 PDF に複数 Partial · 検査員の紙の食い違いは黄 · BALING の答えの長さ · 品目は CT の CHECK LIST から · 検査場所の業者名重複
@@ -1503,7 +1504,7 @@ window.addEventListener('message',function(e){
 LEENAI.init({
   sys:'C-02',
   name:'COTECNAレポートツール',
-  version:'15.14',
+  version:'15.15',
   date:'2026-12-10',
   desc:'COMPASS・COTECNA 検査書類・SharePoint の写真から COTECNA 検査レポート (VAN・BALING) を作成します',
   onReady:startTool,

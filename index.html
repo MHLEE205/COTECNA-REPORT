@@ -221,9 +221,8 @@ body{min-height:100vh;font-size:13px;}
 </div>
 </div><!-- /main -->
 <div class="main" id="ksoPane" style="display:none"><iframe id="ksoFrame" title="KSO申請"></iframe></div>
-<!-- ln-footer は LEENAI が挿入 -->
-</div><!-- /app -->
-
+<!-- v15.14: 写真選びは #app の中に置く — LEENAI.init は <body> 直下の要素を全部 display:none にし、ログイン後は #app だけ戻すため
+     (#app の外にあった v15.13 までは「選ぶ」を押しても画面に何も出なかった · REQ 0001 #1) -->
 <div class="picker" id="picker" role="dialog" aria-modal="true" aria-labelledby="pickerTitle">
   <div class="picker-box">
     <div style="display:flex;align-items:center;gap:10px;">
@@ -233,9 +232,13 @@ body{min-height:100vh;font-size:13px;}
     <div class="picker-grid" id="pickerGrid"></div>
   </div>
 </div>
+<!-- ln-footer は LEENAI が挿入 -->
+</div><!-- /app -->
 
 <script>
-/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.13 (2026-12-10)
+/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.14 (2026-12-10)
+   v15.14: 写真選び (BALING「選ぶ」 · VAN の枠 · 組を足す) が画面に出なかった根本原因を修正 (REQ 0001 #1) — #picker を #app の外から中へ
+           (共通の init が <body> 直下に付ける display:none が残っていた) · 開くときにインラインの display を消し、見えなければ理由を表示
    v15.13: 操作が反応しない時に理由を表示 — 処理中の写真クリック · リスト再照会後の書類選択 · 選択操作のエラーを画面 (トースト) と記録に出す ·
            onclick に入れるキー (groupKey) を JSON 文字列 + 属性エスケープに (レポート作成 · AI 分類 · 判定は変更なし)
    v15.1: VAN 写真をセル幅に収める (1 ページ 6 枚) · BALING の日付 = その組を検査した CT の作業日 (CHECK LIST の Checked 順)
@@ -1232,7 +1235,13 @@ function openPicker(key,ci,slot){
   const c=j.cts[ci];PKB=null;PK={key,ci,slot,last:document.activeElement};
   document.getElementById('pickerTitle').textContent=`${c.ctNo} · ${SLOT_JA[slot]} の写真を選ぶ`;
   document.getElementById('pickerGrid').innerHTML=c.photos.map((p,i)=>`<div tabindex="0" role="button" onclick="pickPhoto(${i})" onkeydown="if(event.key==='Enter')pickPhoto(${i})"><img src="${imgSrc(p)}" alt="${esc(p.name)}"><span>${esc(p.name)}</span></div>`).join('')||'<span class="hint">このフォルダに写真がありません</span>';
-  const pk=document.getElementById('picker');pk.classList.add('on');
+  showPicker();
+}
+/* v15.14: 開く = クラス on + インラインの display を消す (共通の init が付ける display:none 対策) · 見えなければ理由を表示 */
+function showPicker(){
+  const pk=document.getElementById('picker');
+  pk.style.removeProperty('display');pk.classList.add('on');
+  if(getComputedStyle(pk).display==='none'){uiNotice('写真の選択画面を表示できません。ページを再読み込みしてください。','danger');return;}
   const first=pk.querySelector('.picker-grid div');if(first)first.focus();
 }
 function closePicker(){document.getElementById('picker').classList.remove('on');const l=(PK&&PK.last)||(PKB&&PKB.last);if(l&&l.focus)l.focus();PK=null;PKB=null;}
@@ -1270,8 +1279,7 @@ function openBalingPicker(key,target,idx){
   const typ={goods_yard:'全景',inspector:'検査員',open_bale:'開梱',rebale:'再梱包',other:'その他'};
   document.getElementById('pickerGrid').innerHTML=`<label class="btn btn-ghost btn-sm" style="cursor:pointer;align-self:center;">＋ PC の写真を追加<input type="file" accept="image/*" multiple style="display:none" onchange="addLocalBalingPhotos(this.files)"></label>`+
     (list.map((p,i)=>`<div tabindex="0" role="button" onclick="pickBalingPhoto(${i})" onkeydown="if(event.key==='Enter')pickBalingPhoto(${i})"><img src="${imgSrc(p)}" alt="${esc(p.name)}"><span>${p.local?'PC · ':''}${esc(p.name)}${p.type?' · '+(typ[p.type]||p.type):''}${p.zip?' · '+(p.zip==='press'?'プレス':'バラ'):''}</span></div>`).join('')||'<span class="hint">写真がありません — PC の写真を追加できます</span>');
-  const pk=document.getElementById('picker');pk.classList.add('on');
-  const first=pk.querySelector('.picker-grid div');if(first)first.focus();
+  showPicker();
 }
 function pickBalingPhoto(i){
   if(!PKB){uiNotice('写真の選択画面が閉じています。もう一度選んでください。');return;}
@@ -1404,7 +1412,7 @@ async function buildReports(job){
     log(`  ✅ ${r.ivNo}/${r.partial}: ${out.map(d=>d.name).join(' · ')}`,'ok');
     renderJob(job);
     await saveSealRecords(job);
-  }catch(e){log('レポート作成エラー: '+e.message,'err');LEENAI.toast('レポート作成エラー: '+e.message,'error');}
+  }catch(e){log('レポート作成エラー: '+e.message,'err');LEENAI.toast('レポート作成エラー: '+e.message,'danger');}
 }
 
 /* ══════════ 実行 ══════════ */
@@ -1495,7 +1503,7 @@ window.addEventListener('message',function(e){
 LEENAI.init({
   sys:'C-02',
   name:'COTECNAレポートツール',
-  version:'15.13',
+  version:'15.14',
   date:'2026-12-10',
   desc:'COMPASS・COTECNA 検査書類・SharePoint の写真から COTECNA 検査レポート (VAN・BALING) を作成します',
   onReady:startTool,

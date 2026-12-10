@@ -37,6 +37,12 @@
   table.k-tbl td.iv { border-right: 1px solid rgba(127,127,127,.25); min-width: 170px; }
   table.k-tbl td.btns { white-space: nowrap; }
   table.k-tbl tr.done td { opacity: .55; }
+  dialog#k-disp { border: 1px solid var(--text3); border-radius: 10px; padding: 16px 18px; background: var(--read); color: var(--text); max-width: 760px; width: 92%; }
+  dialog#k-disp::backdrop { background: rgba(0,0,0,.35); }
+  dialog#k-disp h3 { margin: 0 0 6px; font-size: 15px; }
+  dialog#k-disp select { background: var(--read); color: var(--text); border: 1px solid var(--text3); border-radius: 5px; padding: 3px 6px; font-size: 13px; }
+  label.k-mode { font-size: 12px; color: var(--text2); white-space: nowrap; cursor: pointer; margin-left: 4px; }
+  label.k-mode input { vertical-align: middle; margin: 0 2px 0 0; }
   details.k-card > summary { cursor: pointer; font-size: 14px; font-weight: 700; }
   ol.k-steps { margin: 10px 0 4px 18px; padding: 0; font-size: 13px; line-height: 1.8; }
   ol.k-steps li { margin-bottom: 4px; }
@@ -65,6 +71,7 @@
       COMPASS で <b>S/I に VO 番号があり ETD が今日以降</b> の IV を自動で並べます。作業場所ごとに<br>
       <b>書類作成</b> … IV・PL・ESL (PDF) を書類フォルダに作成し、写真 ZIP が無ければ写真見本をコピー ／
       <b>KSO申請</b> … このパソコンの申請アプリが起動し、KSO に作成・入力・アップロードまで自動で行います (確認ダイアログ 1 回・最後の Submit RFI は人が押す)。<br>
+      <b>派遣</b> … 勾がついていると「検査員派遣」で申請します。KSO申請を押すと、作業日ごとにプレス日・プレス開始・積込開始を選ぶ窓が出ます (既定はその場所の KSO 実績)。既定は検査場所マスタと COMPASS の自主検査フラグで、ふだんと違う種類にした時は確認が出ます。<br>
       <b>完了</b> … 申請が終わった作業場所に勾をつけると一覧から収まります (全員共通。KSO で提出済みのものは自動で勾)。「完了も表示」で戻せます。
     </div>
   </div>
@@ -106,6 +113,7 @@
     </div>
   </details>
 
+  <dialog id="k-disp"></dialog>
   <div class="k-card">
     <h2>記録</h2>
     <div id="k-log"><span class="sub">—</span></div>
@@ -471,7 +479,7 @@ const KsoDocs = (() => {
     rows.forEach(([name, b, w], i) => {
       const y = y0 + i * ROWH + 2.0;
       doc.t(23.8, y, 7.2, i + 1);
-      doc.t(36.0, y, 7.2, name);
+      doc.t(36.0, y, Math.min(7.2, 7.2 * 229 / Math.max(1, KsoPdf.width(String(name), 7.2))), name);   // 長い品名は欄に収まるよう小さく
       doc.t(429.1, y, 7.2, fmtAmt(b), { align: 'right', w: 15.6 });
       doc.t(463.3, y, 7.2, fmtN(w), { align: 'right', w: 30 });
       doc.t(518.2, y, 7.2, fmtN(0), { align: 'right', w: 30 });
@@ -678,7 +686,7 @@ async function spBlob(path) {
 /* 書類フォルダ: {inspection_sp_path}/{買主略称}/{契約番号}({VO})/{IV}[/{作業場所}] — 既存は空白・_ の違いを無視して使う (P1 inspection_folder と同じ)
    フォルダ一覧は 1 回の読み込みの間だけ覚える (一覧表示で同じフォルダを何度も読まない) */
 const fkey = s => String(s).replace(/[\s　]+/g, '').replace(/_/g, '-').toUpperCase();
-let _kids = new Map();
+let _kids = new Map(), _plants = new Map();
 const kidsOf = path => { if (!_kids.has(path)) _kids.set(path, spChildren(path)); return _kids.get(path); };
 async function resolveFolder(part) {
   const d = S.d;
@@ -698,16 +706,33 @@ async function resolveFolderFor(c) {
   if (c.nParts > 1) want.push([siteFolderName(c.part), (n, w) => fkey(n) === fkey(w)]);
   let cur = st.inspection_sp_path, exists = true;
   const missing = [];
-  for (const [name, same] of want) {
+  for (let k = 0; k < want.length; k++) {
+    const [name, same] = want[k];
     let hit = null;
     if (exists) {
       const ch = await kidsOf(cur);
       hit = (ch || []).filter(c2 => c2.folder).map(c2 => c2.name).sort().find(n => same(n, name));
+      // 作業場所が 1 か所 → 複数に増えた IV: 1 か所だった時に IV フォルダ直下で申請した作業場所は、そのまま直下を使う (P1 と同じ)
+      if (!hit && k === 3 && N(await statusPlant(cur)) === N(c.part.plant)) return { path: cur, missing: [], probs: [] };
     }
     if (hit) cur += '/' + hit;
     else { exists = false; missing.push(name); cur += '/' + name; }
   }
+  if (c.nParts === 1 && exists && N(await statusPlant(cur)) !== N(c.part.plant)) {
+    // 複数 → 1 か所に減った IV: 前に作業場所フォルダで申請していれば そのフォルダを使う
+    for (const f of ((await kidsOf(cur)) || []).filter(x => x.folder).map(x => x.name).sort())
+      if (N(await statusPlant(cur + '/' + f)) === N(c.part.plant)) return { path: cur + '/' + f, missing: [], probs: [] };
+  }
   return { path: cur, missing, probs: [] };
+}
+/* フォルダの KSO_STATUS.json (申請アプリが書く) の作業場所名。無ければ '' (一覧の読み込みの間だけ覚える) */
+async function statusPlant(path) {
+  if (!_plants.has(path)) _plants.set(path, (async () => {
+    const kids = (await kidsOf(path)) || [];
+    if (!kids.some(f => f.file && f.name === 'KSO_STATUS.json')) return '';
+    try { return (JSON.parse(await (await spBlob(path + '/KSO_STATUS.json')).text()).plant) || ''; } catch (e) { return ''; }
+  })());
+  return _plants.get(path);
 }
 /* 写真見本 (フォルダに ZIP が無い時に P2 が使う): 品目ごとの kso_item photo_sample が バラ フォルダにあるか */
 let _samples = null;
@@ -772,7 +797,7 @@ async function loadList() {
   LX.loading.show('申請一覧を読み込み中…');
   try {
     if (!S.M) await loadMasters();
-    _kids = new Map();
+    _kids = new Map(); _plants = new Map();
     const back = parseInt(S.M.settings.list_etd_days_before || '0', 10) || 0;
     const from = isoDay(new Date(Date.now() - back * 864e5));
     const bk = (await dv(`cr49f_bookings?$filter=(cr49f_etd ge ${from} or crcf9_bl_etd ge ${from}) and cr49f_invoice_no ne null&$select=cr49f_bookingid,cr49f_invoice_no,cr49f_etd,crcf9_bl_etd,cr49f_main_ship_name,_cr49f_sale_contract_id_value`))
@@ -791,7 +816,7 @@ async function loadList() {
     const by = Object.fromEntries((await dvIn('cr49f_buyers', 'cr49f_buyerid', byIds, 'cr49f_buyerid,cr49f_buyer')).map(r => [r.cr49f_buyerid, r.cr49f_buyer || '']));
     LX.loading.update(`コンテナを確認中 (${keep.length} IV)`);
     const cts = await dvIn('crcf9_container_informations', '_crcf9_booking_id_value', keep.map(b => b.cr49f_bookingid),
-      '_crcf9_booking_id_value,crcf9_work_date,crcf9_work_time,_crcf9_parker_plant_id_value', 15);
+      '_crcf9_booking_id_value,crcf9_work_date,crcf9_work_time,_crcf9_parker_plant_id_value,crcf9_inspection', 15);
     const pids = [...new Set(cts.map(c => c._crcf9_parker_plant_id_value).filter(Boolean))];
     const pname = Object.fromEntries((await dvIn('crcf9_packer_plants', 'crcf9_packer_plantid', pids, 'crcf9_packer_plantid,crcf9_plant')).map(r => [r.crcf9_packer_plantid, r.crcf9_plant || '']));
     L.ivs = keep.map(b => {
@@ -799,8 +824,9 @@ async function loadList() {
       const g = {};
       for (const c of cts.filter(c => c._crcf9_booking_id_value === b.cr49f_bookingid)) {
         const pid = c._crcf9_parker_plant_id_value || '';
-        const x = g[pid] = g[pid] || { plant_id: pid, plant: pname[pid] || fv(c, '_crcf9_parker_plant_id_value') || '(作業場所なし)', ct_count: 0, dates: new Set() };
+        const x = g[pid] = g[pid] || { plant_id: pid, plant: pname[pid] || fv(c, '_crcf9_parker_plant_id_value') || '(作業場所なし)', ct_count: 0, dates: new Set(), selfAll: true };
         x.ct_count++; if (c.crcf9_work_date) x.dates.add(String(c.crcf9_work_date).slice(0, 10));
+        if (c.crcf9_inspection !== true) x.selfAll = false;
       }
       const iv = String(b.cr49f_invoice_no).trim().toUpperCase();
       const sites = Object.values(g).map(x => ({ ...x, _iv: iv, dates: [...x.dates].sort(), st: null, f: null }));
@@ -883,7 +909,7 @@ function renderList() {
       <td class="c">${st ? ok(st.IV) : '?'}</td><td class="c">${st ? ok(st.PL) : '?'}</td><td class="c">${st ? ok(st.ESL) : '?'}</td>
       <td>${probs.length ? `<span class="err" title="${h(probs.join(' / '))}">⚠ 確認</span>` : ksoText(st && st.kso)}</td>
       <td class="btns"><button class="k-btn s" data-iv="${h(r.iv)}" data-pid="${h(s2.plant_id)}" onclick="listDocs(this.dataset.iv, this.dataset.pid)" ${probs.length ? 'disabled' : ''}>書類作成</button>
-        <button class="k-btn s go" data-iv="${h(r.iv)}" data-pid="${h(s2.plant_id)}" onclick="listApply(this.dataset.iv, this.dataset.pid)" ${blk ? `disabled title="${h(blk)}"` : ''}>KSO申請</button></td></tr>`;
+        <button class="k-btn s go" data-iv="${h(r.iv)}" data-pid="${h(s2.plant_id)}" onclick="listApply(this.dataset.iv, this.dataset.pid)" ${blk ? `disabled title="${h(blk)}"` : ''}>KSO申請</button> ${modeBox(r.iv, s2)}</td></tr>`;
   }).join('')).join('') : `<tr><td colspan="9" class="sub">${L.ivs.length ? 'すべて完了です' : '対象の IV がありません'}</td></tr>`;
   $('k-done-toggle').textContent = L.showDone ? '完了を隠す' : `完了も表示 (${nDone})`;
 }
@@ -891,7 +917,7 @@ function toggleDone() { L.showDone = !L.showDone; renderList(); }
 async function refreshListIv(iv) {                             // 1 IV の状態だけ読み直す
   const r = L.ivs.find(x => x.iv === iv);
   if (!r) return;
-  _kids = new Map();
+  _kids = new Map(); _plants = new Map();
   for (const s2 of r.sites) await siteStatus(r, s2);
   renderList();
 }
@@ -907,20 +933,95 @@ async function listDocs(iv, plantId) {
   if (i < 0) { LX.toast('この作業場所が見つかりません (COMPASS が変わった可能性)。一覧を更新してください', 'warn'); return; }
   await makeDocs([i]);
 }
-function listApply(iv, plantId) {
-  const r = L.ivs.find(x => x.iv === iv), s2 = r && r.sites.find(x => x.plant_id === plantId);
-  launchApply(iv, plantId, s2 ? s2.plant : '');
+function listApply(iv, plantId) { applyFlow(iv, plantId); }
+
+/* KSO申請キー: 検査の種類がふだんと違えば確認 → 派遣検査なら時間を選ぶ窓 → 申請アプリを起動 */
+async function applyFlow(iv, pid) {
+  if (!S.d || S.d.iv !== iv) { $('k-iv').value = iv; await loadIv(true); }
+  if (!S.d || S.d.iv !== iv) return;                           // 読み込めなかった (理由は記録に出ている)
+  const r = S.rows.find(x => x.p.plant_id === pid);
+  if (!r) { LX.toast('この作業場所が見つかりません (COMPASS が変わった可能性)。一覧を更新してください', 'warn'); return; }
+  const blk = applyBlock(r.st, r.probs);
+  if (blk) { LX.toast(blk, 'warn'); return; }
+  const base = defaultMode(r.p), mode = modeOf(iv, r.p);
+  if (mode !== base && !confirm(mode === 'dispatch'
+    ? `${r.p.plant} は、ふだん「自主検査」の場所です。\n今回は「派遣検査 (検査員派遣)」で申請します。よろしいですか?`
+    : `${r.p.plant} は、ふだん「派遣検査」の場所です。\n今回は「自主検査」で申請します。よろしいですか?`)) return;
+  let disp = '';
+  if (mode === 'dispatch') { disp = await dispDialog(iv, r.p); if (disp === null) return; }
+  launchApply(iv, pid, r.p.plant, mode, disp);
 }
+
+/* ======== 派遣検査の時間を選ぶ窓 (作業日ごとに プレス日・プレス時間・積込時間)。既定は kso_poi (KSO 実績) と COMPASS の作業時刻 ======== */
+const hm = t => { const m = /(\d{1,2})[:：](\d{2})/.exec(String(t || '')); return m ? (+m[1]) * 60 + (+m[2]) : null; };
+const hmText = n => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
+const WD = '日月火水木金土';
+function dayShift(iso, k) { const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() - k); return isoDay(d); }
+const dayLabel = iso => { const d = new Date(iso + 'T00:00:00'); return `${iso.slice(5).replace('-', '/')}(${WD[d.getDay()]})`; };
+function timeOptions(sel) {
+  const set = new Set(); for (let n = 5 * 60; n <= 20 * 60; n += 15) set.add(n);
+  if (sel != null) set.add(sel);
+  return [...set].sort((a, b) => a - b).map(n => `<option value="${hmText(n)}" ${n === sel ? 'selected' : ''}>${hmText(n)}</option>`).join('');
+}
+function dispDialog(iv, part) {
+  const poi = findPoi(part) || {}, st = S.M.settings;
+  const gap = parseInt(poi.press_gap_min || st.dispatch_press_gap_default || '60', 10) || 60;
+  const before = Math.min(2, Math.max(0, parseInt(poi.press_days_before || '0', 10) || 0));
+  const pDef = hm(poi.press_time_default), iDef = hm(poi.insp_time_default);
+  const rows = part.dates.map((g, i) => {
+    const ct = hm([...g.times][0]);                                // COMPASS の作業時刻 (= 積込)
+    const load = ct ?? iDef ?? (pDef != null ? pDef + gap : 13 * 60);
+    const press = (pDef != null && (ct == null || before > 0)) ? pDef : Math.max(5 * 60, load - gap);
+    const days = [0, 1, 2].map(k => `<option value="${dayShift(g.date, k)}" ${k === before ? 'selected' : ''}>${dayLabel(dayShift(g.date, k))}${k ? ` (${k} 日前)` : ' (同じ日)'}</option>`).join('');
+    return `<tr data-date="${h(g.date)}" data-item="${h(g.item)}"><td><b>${dayLabel(g.date)}</b> ${h(g.item)} ${g.count}本<br><span class="sub">COMPASS ${ct != null ? hmText(ct) : '時間なし'}</span></td>
+      <td><select class="pd">${days}</select></td><td><select class="pt">${timeOptions(press)}</select>~</td><td><select class="lt">${timeOptions(load)}</select>~</td></tr>`;
+  }).join('');
+  const dlg = $('k-disp');
+  dlg.innerHTML = `<h3>派遣検査の時間 — ${h(iv)} ${h(part.plant)}</h3>
+    <div class="sub">KSO の検査場所欄に「プレス日 時間~ プレス、積込日 時間~ 積込み」で入ります。既定はこの場所の KSO 実績${poi.press_time_default || poi.press_gap_min ? ` (プレス ${h(poi.press_time_default || '積込の ' + gap + ' 分前')}${before ? `・${before} 日前` : ''})` : ` (積込の ${gap} 分前)`}。</div>
+    <table class="k-tbl" style="margin-top:8px"><thead><tr><th>積込 (COMPASS)</th><th>プレス日</th><th>プレス開始</th><th>積込開始</th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="err" id="k-disp-err" style="min-height:18px;margin-top:6px"></div>
+    <div class="k-row" style="justify-content:flex-end;margin-top:6px"><button class="k-btn2" value="cancel" id="k-disp-no">キャンセル</button><button class="k-btn go" id="k-disp-ok">この時間で KSO申請</button></div>`;
+  return new Promise(resolve => {
+    const done = v => { dlg.close(); resolve(v); };
+    $('k-disp-no').onclick = () => done(null);
+    dlg.oncancel = e => { e.preventDefault(); done(null); };
+    $('k-disp-ok').onclick = () => {
+      const out = [];
+      for (const tr of dlg.querySelectorAll('tbody tr')) {
+        const pd = tr.querySelector('.pd').value, pt = tr.querySelector('.pt').value, lt = tr.querySelector('.lt').value;
+        if (pd === tr.dataset.date && hm(pt) > hm(lt)) { $('k-disp-err').textContent = `${dayLabel(tr.dataset.date)}: プレス開始が積込開始より後になっています`; return; }
+        out.push([tr.dataset.date, tr.dataset.item, pd, pt, lt].join(','));
+      }
+      done(out.join(';'));
+    };
+    dlg.showModal();
+  });
+}
+
+/* ======== 検査の種類 (自主 / 派遣)。既定は kso_poi inspection_mode → 無ければ COMPASS の検査フラグ (P2 と同じ)。
+   「派遣」の勾で変えられる (自主検査の場所でも検査員の出張などで派遣を頼む時)。勾はこの画面の間だけ覚える ======== */
+const MODE = {};
+function defaultMode(part) {
+  const poi = findPoi(part);
+  if (poi && poi.inspection_mode) return poi.inspection_mode;
+  const all = part.containers ? part.containers.every(c => c.inspection === true) : part.selfAll;
+  return all ? 'self' : 'dispatch';
+}
+const modeOf = (iv, part) => MODE[iv + '|' + part.plant_id] || defaultMode(part);
+function setMode(iv, pid, on) { MODE[iv + '|' + pid] = on ? 'dispatch' : 'self'; log(`${on ? '☑' : '☐'} 派遣検査: ${iv}`); }
+const modeBox = (iv, part) => `<label class="k-mode" title="勾 = 検査員派遣を頼む (プレス開始時間を聞かれます)。外す = 自主検査"><input type="checkbox" data-iv="${h(iv)}" data-pid="${h(part.plant_id)}" onchange="setMode(this.dataset.iv, this.dataset.pid, this.checked)" ${modeOf(iv, part) === 'dispatch' ? 'checked' : ''}>派遣</label>`;
 
 /* ======== KSO 申請 (各自のパソコンの申請アプリを起動) ======== */
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const polls = {};
-function launchApply(iv, plantId, plant) {
+function launchApply(iv, plantId, plant, mode, disp) {
   if (!/^[A-Z0-9][A-Z0-9\-]{1,30}$/.test(iv) || !GUID.test(plantId)) { LX.toast('IV・作業場所の形が正しくありません', 'error'); return; }
   const a = document.createElement('a');
-  a.href = `leenai-kso://apply?iv=${encodeURIComponent(iv)}&plant=${encodeURIComponent(plantId)}`;
+  a.href = `leenai-kso://apply?iv=${encodeURIComponent(iv)}&plant=${encodeURIComponent(plantId)}` + (mode === 'dispatch' || mode === 'self' ? `&mode=${mode}` : '')
+    + (disp ? `&disp=${encodeURIComponent(disp)}` : '');
   document.body.appendChild(a); a.click(); a.remove();
-  log(`▶ ${iv} ${plant}: 申請アプリを起動しました (黒い画面で進みます。確認ダイアログで OK を押すと KSO に作成)`);
+  log(`▶ ${iv} ${plant}: 申請アプリを起動しました${mode === 'dispatch' ? ' 【派遣検査】' : mode === 'self' ? ' 【自主検査】' : ''} (黒い画面で進みます。確認ダイアログで OK を押すと KSO に作成)`);
   LX.toast('申請アプリを起動します。起動しない時は ③ のインストールを確認してください', 'ok');
   startPoll(iv, plantId);
 }
@@ -977,7 +1078,7 @@ async function loadIv(keepLog = false) {
   LX.loading.show('COMPASS とマスタを読み込み中…');
   try {
     if (!S.M) await loadMasters();
-    _kids = new Map();
+    _kids = new Map(); _plants = new Map();
     const { d, x } = await readCompass(iv);
     S.d = d; S.x = x; S.parts = groupPartials(d);
     $('k-head').innerHTML = `<b>${h(iv)}</b> ・ 契約 ${h(x.sale_contract_no || '—')} ・ PO ${h(d.contract || '—')} ・ VO ${h(d.compass_vo.join(', ') || '—')} ・ 買主 ${h(x.buyer_code)} ・ ${h(d.vessel)} ・ ETD ${h(d.etd)} ・ ${S.parts.length} 作業場所`;
@@ -993,7 +1094,7 @@ async function loadIv(keepLog = false) {
   finally { LX.loading.hide(); }
 }
 async function refreshDetail() {                               // 詳細の書類・申請状態だけ読み直す (COMPASS は読み直さない)
-  _kids = new Map();
+  _kids = new Map(); _plants = new Map();
   for (const r of S.rows) {
     r.f = await resolveFolder(r.p);
     r.st = await folderStatus(r.f.path, r.f.missing, r.p);
@@ -1015,7 +1116,7 @@ function render() {
       <td class="c">${ok(r.st.IV)}</td><td class="c">${ok(r.st.PL)}</td><td class="c">${ok(r.st.ESL)}</td><td class="c">${r.st.ZIP ? '<span class="ok">' + r.st.ZIP + '</span>' : r.st.sample.ok ? `<span class="sub" title="写真見本 (バラ)">見本<br>${h(r.st.sample.names.join(', '))}</span>` : `<span class="err" title="kso_item の photo_sample を登録するか、フォルダに写真 ZIP を入れてください">なし</span>`}</td>
       <td>${ksoText(r.st.kso)}</td>
       <td class="btns"><button class="k-btn s" onclick="makeDocs([${i}])" ${r.probs.length ? 'disabled' : ''}>書類作成</button>
-        <button class="k-btn s go" onclick="launchApply(S.d.iv, S.rows[${i}].p.plant_id, S.rows[${i}].p.plant)" ${blk ? `disabled title="${h(blk)}"` : ''}>KSO申請</button>
+        <button class="k-btn s go" onclick="applyFlow(S.d.iv, S.rows[${i}].p.plant_id)" ${blk ? `disabled title="${h(blk)}"` : ''}>KSO申請</button> ${modeBox(S.d.iv, r.p)}
         <button class="k-btn2" onclick="toggleDetail(${i})">値</button></td></tr>
       <tr id="k-det-${i}" class="det" style="display:none"><td colspan="10">${detail(r)}</td></tr>`;
   }).join('');
@@ -1109,7 +1210,7 @@ function parentLeenai() {
 const KSO_INIT = {
   sys: 'C-02',
   name: 'KSO申請',
-  version: '0.2.3',
+  version: '0.2.7',
   date: '2026-12-08',
   desc: '申請が必要な IV を COMPASS から自動で並べ、書類 (IV・PL・ESL) の作成と KSO 申請 (各自のパソコンの申請アプリ) を行います',
   onReady: startTool,

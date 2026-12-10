@@ -544,6 +544,7 @@ const KsoDocs = (() => {
 })();
 
 /* ── C-02 KSO申請 (申請一覧・書類作成・申請) — 画面 v0.2.0 ──
+   v0.2.4 (2026-12-10): エラーのお知らせが見えるように (共通 CSS に無い 'error' → 'danger')・申請状態の自動確認の終わり・失敗と、書類作成後の読み直しの失敗を「記録」に出す
    読み取り: COMPASS (Dataverse, 本人ログイン) / マスタ (SharePoint MASTER) / 書類フォルダ (SharePoint ★ INSPECTIONS)
    書き込み: 書類フォルダへの PDF 保存とフォルダ作成だけ (COMPASS・KSO には書かない)
    KSO 申請: 各自のパソコンの申請アプリ (LEENAI_KSO.exe) を leenai-kso:// リンクで起動する (アプリが KSO に入力・人が提出) */
@@ -814,7 +815,7 @@ async function loadList() {
     await pool(jobs, 4, async ([r, s2]) => { await siteStatus(r, s2); LX.loading.update(`書類フォルダと申請状態を確認中… ${++n}/${jobs.length}`); });
     renderList();
     $('k-list-note').textContent = `${new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })} 更新 ・ ETD ${from} 以降・S/I に VO がある IV ${L.ivs.length} 件`;
-  } catch (e) { log('⚠ 一覧: ' + e.message, 'err'); LX.toast(e.message, 'error'); }
+  } catch (e) { log('⚠ 一覧: ' + e.message, 'err'); LX.toast(e.message, 'danger'); }
   finally { LX.loading.hide(); }
 }
 async function siteStatus(r, s2) {
@@ -857,7 +858,7 @@ async function saveDone(key, on) {                             // 読み直し�
 }
 async function toggleSiteDone(iv, pid, on) {
   try { await saveDone(doneKey(iv, pid), on); log(`${on ? '☑ 完了' : '☐ 完了を外す'}: ${iv}`); }
-  catch (e) { LX.toast(e.message, 'error'); }
+  catch (e) { LX.toast(e.message, 'danger'); }
   renderList();
 }
 function listSortKey(r) {
@@ -916,7 +917,7 @@ function listApply(iv, plantId) {
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const polls = {};
 function launchApply(iv, plantId, plant) {
-  if (!/^[A-Z0-9][A-Z0-9\-]{1,30}$/.test(iv) || !GUID.test(plantId)) { LX.toast('IV・作業場所の形が正しくありません', 'error'); return; }
+  if (!/^[A-Z0-9][A-Z0-9\-]{1,30}$/.test(iv) || !GUID.test(plantId)) { LX.toast('IV・作業場所の形が正しくありません', 'danger'); return; }
   const a = document.createElement('a');
   a.href = `leenai-kso://apply?iv=${encodeURIComponent(iv)}&plant=${encodeURIComponent(plantId)}`;
   document.body.appendChild(a); a.click(); a.remove();
@@ -927,22 +928,22 @@ function launchApply(iv, plantId, plant) {
 function startPoll(iv, plantId) {                              // 申請の進み具合を 20 秒ごとに読み直す (最大 40 分)
   const key = iv + '|' + plantId;
   clearInterval(polls[key]);
-  let n = 0;
+  let n = 0, warned = false;
   polls[key] = setInterval(async () => {
-    if (++n > 120) { clearInterval(polls[key]); return; }
+    if (++n > 120) { clearInterval(polls[key]); log(`⏱ ${iv}: 申請状態の自動確認 (40 分) を終えました。「一覧を更新」で確認してください`); return; }
     try {
       await refreshListIv(iv);
       if (S.d && S.d.iv === iv) await refreshDetail();
       const r = L.ivs.find(x => x.iv === iv), s2 = r && r.sites.find(x => x.plant_id === plantId);
       if (s2 && siteDone(s2)) { clearInterval(polls[key]); log(`✅ ${iv} ${s2.plant}: 提出済み`, 'ok'); }
-    } catch (e) { /* 次の回で読み直す */ }
+    } catch (e) { if (!warned) { warned = true; log(`⚠ ${iv}: 申請状態を読めませんでした (20 秒ごとに読み直します): ${e.message}`, 'err'); } }   // 次の回で読み直す (記録は 1 回だけ)
   }, 20000);
 }
 
 /* ======== ③ 申請アプリのインストール ======== */
 async function downloadApp() {
   const p = S.M && S.M.settings.app_download_sp_path;
-  if (!p) { LX.toast('settings の app_download_sp_path が空です', 'error'); return; }
+  if (!p) { LX.toast('settings の app_download_sp_path が空です', 'danger'); return; }
   try {
     const r = await gfetch(GRAPH + LX.SP.DRIVE_ID + '/root:/' + spEnc(p));     // $select を付けると downloadUrl が返らないことがある
     if (r.status === 404) { LX.toast('アプリがまだ置かれていません (担当者に連絡してください)', 'warn'); return; }
@@ -961,7 +962,7 @@ async function downloadApp() {
     document.body.appendChild(a); a.click(); a.remove();
     if (tmp) setTimeout(() => URL.revokeObjectURL(url), 60000);
     log(`⬇ ${name} (${Math.round((j.size || 0) / 1048576)} MB) をダウンロード`);
-  } catch (e) { LX.toast(e.message, 'error'); }
+  } catch (e) { LX.toast(e.message, 'danger'); }
 }
 function setInstalled(v) {
   try { localStorage.setItem('leenai_kso_app_installed', v ? '1' : ''); } catch (e) { /* 保存できなくても動く */ }
@@ -989,7 +990,7 @@ async function loadIv(keepLog = false) {
       S.rows.push({ p, f, v, probs: f.probs.concat(probs), st: await folderStatus(f.path, f.missing, p) });
     }
     render();
-  } catch (e) { S.d = null; log('⚠ ' + e.message, 'err'); LX.toast(e.message, 'error'); }
+  } catch (e) { S.d = null; log('⚠ ' + e.message, 'err'); LX.toast(e.message, 'danger'); }
   finally { LX.loading.hide(); }
 }
 async function refreshDetail() {                               // 詳細の書類・申請状態だけ読み直す (COMPASS は読み直さない)
@@ -1072,10 +1073,12 @@ async function makeDocs(idx) {
       }
     }
     LX.toast('書類を作成しました', 'ok');
-  } catch (e) { log('⚠ ' + e.message, 'err'); LX.toast(e.message, 'error'); }
+  } catch (e) { log('⚠ ' + e.message, 'err'); LX.toast(e.message, 'danger'); }
   finally { LX.loading.hide(); }
-  await refreshDetail();
-  await refreshListIv(S.d.iv);
+  try {
+    await refreshDetail();
+    await refreshListIv(S.d.iv);
+  } catch (e) { log('⚠ 書類の状態を読み直せませんでした: ' + e.message, 'err'); LX.toast('書類の状態を読み直せませんでした: ' + e.message, 'danger'); }
 }
 
 /* C-02 の「KSO申請」タブ (iframe) の中で開かれた時: 自分の見出しを隠し、高さを親に知らせる (同じ origin だけ) */
@@ -1109,8 +1112,8 @@ function parentLeenai() {
 const KSO_INIT = {
   sys: 'C-02',
   name: 'KSO申請',
-  version: '0.2.3',
-  date: '2026-12-08',
+  version: '0.2.4',
+  date: '2026-12-10',
   desc: '申請が必要な IV を COMPASS から自動で並べ、書類 (IV・PL・ESL) の作成と KSO 申請 (各自のパソコンの申請アプリ) を行います',
   onReady: startTool,
 };

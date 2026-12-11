@@ -236,7 +236,9 @@ body{min-height:100vh;font-size:13px;}
 </div><!-- /app -->
 
 <script>
-/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.15 (2026-12-10)
+/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.16 (2026-12-11)
+   v15.16: BALING の日付 = 写真が入っていた作業日フォルダの日付 (REQ 0002 #1) — 開梱 · 再梱包の組は同じフォルダの中だけで組む ·
+           組 · ヤード全景 · 検査員の日付はフォルダの日付 (作業日にあるとき) · 無ければ v15.1 の規則 (CHECK LIST 順) · レポートの組は日付順
    v15.15: 頭のコメントの表記だけ整理 (画面・動作の変更なし)
    v15.14: 写真選び (BALING「選ぶ」 · VAN の枠 · 組を足す) が画面に出なかった根本原因を修正 (REQ 0001 #1) — #picker を #app の外から中へ
            (共通の init が <body> 直下に付ける display:none が残っていた) · 開くときにインラインの display を消し、見えなければ理由を表示
@@ -850,8 +852,12 @@ function pairBales(photos,needByItem){
     const rebs=photos.filter(p=>p.type==='rebale'&&itemOf(p)===it).sort(byName);
     const cand=[],uo=new Set(),ur=new Set();
     opens.forEach(o=>{const n=numOf(o.name);if(n==null)return;const r=rebs.find(x=>!ur.has(x)&&x.setName===o.setName&&numOf(x.name)===n);if(r){cand.push({open:o,rebale:r,item:it,num:n});uo.add(o);ur.add(r);}});
+    /* v15.16 (REQ 0002 #1): 番号で組めなかった残りも 同じセット (作業日フォルダ) の中だけで 名前順に組む — 別の日の写真と組まない */
     const ro=opens.filter(o=>!uo.has(o)),rr=rebs.filter(r=>!ur.has(r));
-    for(let i=0;i<Math.min(ro.length,rr.length);i++)cand.push({open:ro[i],rebale:rr[i],item:it,num:null});
+    [...new Set(ro.map(o=>o.setName||''))].sort().forEach(sn=>{
+      const so=ro.filter(o=>(o.setName||'')===sn),sr=rr.filter(r=>(r.setName||'')===sn);
+      for(let i=0;i<Math.min(so.length,sr.length);i++)cand.push({open:so[i],rebale:sr[i],item:it,num:null});
+    });
     const take=cand.slice(0,need);
     take.forEach(x=>pairs.push(x));
     if(take.length<need)short[it]=need-take.length;
@@ -1062,10 +1068,14 @@ async function prepareBaling(job,row,cotItems,kinds,docDates){
   if(B.insp[0]&&B.insp[0].board&&boardOk(B.insp[0].board,row.voNo,row.partial)===false)addIssue(job,'yellow',`BALING 検査員の紙 「${B.insp[0].board}」 が ${row.voNo}-${row.partial} と違います (業者の書き間違いの可能性)`);
   if(B.goods.length<nDates)addIssue(job,'red',`ヤード全景 (Goods at Yard) が ${nDates} 枚必要ですが ${B.goods.length} 枚です — BALING の「ヤード全景」をクリックして選んでください`,{kind:'b_goods'});
   if(B.insp.length<nDates)addIssue(job,'red',`古紙の前の検査員 (Inspector with Goods) が ${nDates} 枚必要ですが ${B.insp.length} 枚です — BALING の「検査員」をクリックして選んでください`,{kind:'b_insp'});
-  /* 検査日 (D6 · v15.1): 開梱・再梱包の組 = その組を検査した CT の作業日。
-     CHECK LIST の No 順に、各 CT の Checked の数だけ その CT の作業日 (COMPASS) を割り当てる。
-     作業が 2 日にわたる場合 (例 16 日・17 日) も CT ごとの正しい日になる (v15.0 は全部を写真の届いた日で決めていた)。
-     ヤード全景・検査員 = 最初の検査日。 */
+  setBalingDates(job,row,rows,docDates);
+}
+/* 検査日 (D6 · v15.1 · v15.16): 開梱・再梱包の組 = 写真が入っていた作業日フォルダ (_BALING/YYYYMMDD_…) の日付 (作業日にあるとき · REQ 0002 #1)。
+   フォルダに日付が無い (CT フォルダ · PC の写真) か 作業日に無いときは v15.1 の規則 —
+   CHECK LIST の No 順に、各 CT の Checked の数だけ その CT の作業日 (COMPASS) を割り当てる。
+   ヤード全景・検査員 = その写真のフォルダの日付 (作業日にあるとき) · 無ければ最初の検査日。 */
+function setBalingDates(job,row,rows,docDates){
+  const B=job.baling;
   const dates=uniq(row.workDates.concat(docDates)).sort();
   const seqByItem={};
   rows.slice().sort((a,b)=>(a.no||0)-(b.no||0)).forEach(r=>{
@@ -1073,10 +1083,25 @@ async function prepareBaling(job,row,cotItems,kinds,docDates){
     for(let i=0;i<(r.checked||0);i++)(seqByItem[r.item||'']=seqByItem[r.item||'']||[]).push((c&&c.date)||'');
   });
   B.seqByItem=seqByItem;B.dates=dates;
-  assignPairDates(B);
-  B.goods.concat(B.insp).forEach(p=>{p.date=dates[0]||'';});
+  noteSetDates(job,assignPairDates(B));
+  B.goods.concat(B.insp).forEach(p=>{p.date=photoSetDate(p,dates)||dates[0]||'';});
+  noteSetDates(job,goodsDateMiss(B));
   if(B.pairs.some(x=>!x.date)||B.goods.concat(B.insp).some(p=>!p.date))addIssue(job,'red','BALING 写真の検査日が分かりません',{kind:'date'});
 }
+/* v15.16: 写真のフォルダの日付 — 作業日 (COMPASS · 検査書類) にあるときだけ使う */
+function photoSetDate(p,dates){const d=setYmd(p&&p.setName);return d&&(dates||[]).includes(d)?d:'';}
+/* v15.16: フォルダに日付があるのに作業日に無いもの (黄で知らせる) */
+function setDateMiss(p,dates){const d=setYmd(p&&p.setName);return d&&!(dates||[]).includes(d)?{set:p.setName,d}:null;}
+function goodsDateMiss(B){return B.goods.concat(B.insp).map(p=>setDateMiss(p,B.dates)).filter(Boolean).map(m=>Object.assign(m,{goods:true}));}
+function noteSetDates(job,miss){
+  const seen=new Set();
+  (miss||[]).forEach(m=>{
+    const t=`BALING ${m.set} の日付 ${m.d} が作業日にありません (${m.goods?'最初の検査日':'CHECK LIST の順で日付'}を入れました)`;
+    if(seen.has(t)||job.issues.some(i=>i.text===t))return;seen.add(t);addIssue(job,'yellow',t,{kind:'b_setdate'});
+  });
+}
+/* v15.16: レポートの組の順 = 日付順 (同じ日の中は今の順) */
+function byPairDate(pairs){return pairs.map((x,i)=>[x,i]).sort((a,b)=>String(a[0].date||'').localeCompare(String(b[0].date||''))||a[1]-b[1]).map(a=>a[0]);}
 /* 業者区分を守る — プレス = 再梱包かヤード全景 · バラ = 開梱か検査員 */
 function enforceZip(B){
   B.photos.forEach(p=>{
@@ -1110,14 +1135,19 @@ async function balingRecheck(job,need){
   const ch=Object.keys(after).filter(k=>after[k]!==before[k]).map(k=>`${k} ${before[k]}→${after[k]}`);
   if(ch.length)log('  BALING 聞き直し: '+ch.join(' · '));
 }
-/* 組ごとの検査日 (v15.1 の規則 · v15.7 で人が組を足したときも同じ規則で付け直す) */
+/* 組ごとの検査日 (v15.1 の規則 · v15.7 で人が組を足したときも同じ規則で付け直す)
+   v15.16: その組の写真のフォルダの日付 (作業日にあるとき · 開梱 → 再梱包の順) を先に · 無ければ v15.1 の規則。
+   返り値 = フォルダの日付が作業日に無かった組 ({set,d}) */
 function assignPairDates(B){
-  const usedN={};
+  const usedN={},miss=[];
   B.pairs.forEach(x=>{
     const it=x.item||'',k=usedN[it]||0;usedN[it]=k+1;
     const seq=(B.seqByItem||{})[it]||[];
-    x.date=seq[k]||pickInspDate(B.dates||[],setYmd(x.open&&x.open.setName))||((B.dates||[])[0]||'');
+    const fd=photoSetDate(x.open,B.dates)||photoSetDate(x.rebale,B.dates);
+    if(!fd){const m=setDateMiss(x.open,B.dates)||setDateMiss(x.rebale,B.dates);if(m)miss.push(m);}
+    x.date=fd||seq[k]||pickInspDate(B.dates||[],setYmd(x.open&&x.open.setName))||((B.dates||[])[0]||'');
   });
+  return miss;
 }
 /* v15.7: 人が BALING を直したあとに、足りない組 · 全景 · 検査員を数え直す */
 function recheckBaling(job){
@@ -1134,8 +1164,9 @@ function recheckBaling(job){
     if(i.kind==='b_goods'&&B.goods.length)i.ack=true;
     if(i.kind==='b_insp'&&B.insp.length)i.ack=true;
   });
-  assignPairDates(B);
-  B.goods.concat(B.insp).forEach(p=>{if(!p.date)p.date=(B.dates||[])[0]||'';});
+  noteSetDates(job,assignPairDates(B));
+  B.goods.concat(B.insp).forEach(p=>{if(!p.date)p.date=photoSetDate(p,B.dates)||(B.dates||[])[0]||'';});
+  noteSetDates(job,goodsDateMiss(B));
 }
 
 async function finishJob(job){
@@ -1313,7 +1344,9 @@ function draftPairs(B){
     mine.forEach(x=>out.push(x));
     const left=t=>B.photos.filter(p=>p.type===t&&!used.has(p)&&(one||p.item===it)).sort(byName);
     const opens=left('open_bale'),rebs=left('rebale');
-    for(let k=mine.length;k<need[it];k++){const x={open:opens.shift()||null,rebale:rebs.shift()||null,item:it};if(x.open)used.add(x.open);if(x.rebale)used.add(x.rebale);out.push(x);}
+    /* v15.16 (REQ 0002 #1): 開梱と再梱包は 同じセット (作業日フォルダ) のものだけを同じ枠に入れる · 合う相手が無ければ片方は空欄 */
+    const take=o=>{const i=rebs.findIndex(r=>(r.setName||'')===(o.setName||''));return i<0?null:rebs.splice(i,1)[0];};
+    for(let k=mine.length;k<need[it];k++){const o=opens.find(o=>rebs.some(r=>(r.setName||'')===(o.setName||'')))||opens[0]||null;if(o)opens.splice(opens.indexOf(o),1);const x={open:o,rebale:o?take(o):(rebs.shift()||null),item:it};if(x.open)used.add(x.open);if(x.rebale)used.add(x.rebale);out.push(x);}
   }
   const tmp={pairs:out,seqByItem:B.seqByItem,dates:B.dates};assignPairDates(tmp);
   return out;
@@ -1391,7 +1424,7 @@ async function buildReports(job){
     const B=job.baling;
     if(!Object.keys(B.short||{}).length&&B.pairs.some(x=>x.open&&x.rebale)&&B.goods.length&&B.insp.length){
       const pairs=[];
-      for(const x of B.pairs.filter(x=>x.open&&x.rebale))pairs.push({open:await finalB64(x.open,x.date,x.open.hasDate),rebale:await finalB64(x.rebale,x.date,x.rebale.hasDate)});
+      for(const x of byPairDate(B.pairs.filter(x=>x.open&&x.rebale)))pairs.push({open:await finalB64(x.open,x.date,x.open.hasDate),rebale:await finalB64(x.rebale,x.date,x.rebale.hasDate)});
       const g=[],ins=[];
       for(const p of B.goods)g.push(await finalB64(p,p.date,p.hasDate));
       for(const p of B.insp)ins.push(await finalB64(p,p.date,p.hasDate));
@@ -1401,7 +1434,7 @@ async function buildReports(job){
       /* v15.9: 写真が足りなくても 未完成 のまま作る (空欄は担当者が Word で直す) — 형님 2026-12-01
          「없으면 없는 대로 일단 만들어져서 담당자가 수정을 하던 할 텐데 … 원천 봉쇄는 문제」 */
       const pairs=[];
-      for(const x of draftPairs(B))pairs.push({open:x.open?await finalB64(x.open,x.date,x.open.hasDate):null,rebale:x.rebale?await finalB64(x.rebale,x.date,x.rebale.hasDate):null});
+      for(const x of byPairDate(draftPairs(B)))pairs.push({open:x.open?await finalB64(x.open,x.date,x.open.hasDate):null,rebale:x.rebale?await finalB64(x.rebale,x.date,x.rebale.hasDate):null});
       const g=[],ins=[];
       for(const p of B.goods)g.push(await finalB64(p,p.date,p.hasDate));
       for(const p of B.insp)ins.push(await finalB64(p,p.date,p.hasDate));
@@ -1504,8 +1537,8 @@ window.addEventListener('message',function(e){
 LEENAI.init({
   sys:'C-02',
   name:'COTECNAレポートツール',
-  version:'15.15',
-  date:'2026-12-10',
+  version:'15.16',
+  date:'2026-12-11',
   desc:'COMPASS・COTECNA 検査書類・SharePoint の写真から COTECNA 検査レポート (VAN・BALING) を作成します',
   onReady:startTool,
 });

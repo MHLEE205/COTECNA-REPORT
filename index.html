@@ -123,6 +123,10 @@ body{min-height:100vh;font-size:13px;}
 .picker-grid div:hover,.picker-grid div:focus{border-color:var(--accent);outline:none;}
 .picker-grid img{width:100%;height:100px;object-fit:cover;display:block;}
 .picker-grid span{display:block;font-size:10px;padding:2px 4px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+/* v15.18: PHOTO REPORT (VAN · BALING) に使った写真 = 半透明の灰色 + 「使用済」 (選ぶことはできる · REQ 0003 ① / 0004) */
+#app .picker-grid div.used{opacity:.4;filter:grayscale(1);border-color:var(--text3);}
+#app .picker-grid div.used:hover{opacity:.75;}   /* 開いた時に最初の 1 枚に付く focus では薄さを変えない (灰色のまま) */
+#app .picker-grid .used-tag{font-weight:bold;color:var(--text);background:var(--surface2);border-radius:3px;padding:0 3px;margin-right:3px;}
 .inp{background:var(--read);border:1px solid var(--border);color:var(--text);padding:4px 8px;border-radius:5px;font-size:12px;}
 .bcell{cursor:pointer;position:relative;}
 .bcell .none{height:70px;display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--error);}
@@ -236,7 +240,8 @@ body{min-height:100vh;font-size:13px;}
 </div><!-- /app -->
 
 <script>
-/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.17 (2026-12-14)
+/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.18 (2026-12-14)
+   v15.18: 写真選びの一覧で、この件の PHOTO REPORT (VAN の枠 · BALING) に使っている写真を半透明の灰色 + 「使用済」 で表示 (REQ 0003 ① · REQ 0004) — 灰色でも選べる · 自動配置 · 組 · 日付 · Word は変更なし
    v15.17: BALING の開梱 · 再梱包の組 = 同じ作業日の写真どうし (REQ 0005) — 同じ日にメールが何通かに分かれて届いても組む (v15.16 は同じセットの中だけで組み、FUJI で組が足りなかった) · 別の日 · CT フォルダは今まで通り混ぜない
    v15.16: BALING の日付 = 写真が入っていた作業日フォルダの日付 (REQ 0002 #1) — 開梱 · 再梱包の組は同じフォルダの中だけで組む ·
            組 · ヤード全景 · 検査員の日付はフォルダの日付 (作業日にあるとき) · 無ければ v15.1 の規則 (CHECK LIST 順) · レポートの組は日付順
@@ -1271,11 +1276,23 @@ function afterEdit(j){j.state=blocking(j).length?'ng':'ok';renderJob(j);if(j.sta
 
 /* 写真を選び直す (赤のときだけの手作業) */
 let PK=null;
+/* v15.18: この件の PHOTO REPORT に入っている写真 (VAN の全 CT の枠 · BALING のヤード全景 · 検査員 · 組の開梱/再梱包) — 写真の id で数える (id が無ければ セット名/名前) */
+function photoKey(p){return p?(p.id?'id:'+p.id:'nm:'+(p.setName||'')+'/'+(p.name||'')):'';}
+function usedPhotoIds(j){
+  const u=new Set(),add=p=>{if(p)u.add(photoKey(p));};
+  (j&&j.cts||[]).forEach(c=>Object.values(c.slots||{}).forEach(add));
+  const B=j&&j.baling;
+  if(B){(B.goods||[]).forEach(add);(B.insp||[]).forEach(add);(B.pairs||[]).forEach(x=>{if(x){add(x.open);add(x.rebale);}});}
+  return u;
+}
+function usedAttr(used,p){return used.has(photoKey(p))?' class="used" title="PHOTO REPORT に使用済 (選び直すこともできます)"':'';}
+function usedTag(used,p){return used.has(photoKey(p))?'<b class="used-tag">使用済</b>':'';}
 function openPicker(key,ci,slot){
   const j=jobReady(key);if(!j)return;
   const c=j.cts[ci];PKB=null;PK={key,ci,slot,last:document.activeElement};
   document.getElementById('pickerTitle').textContent=`${c.ctNo} · ${SLOT_JA[slot]} の写真を選ぶ`;
-  document.getElementById('pickerGrid').innerHTML=c.photos.map((p,i)=>`<div tabindex="0" role="button" onclick="pickPhoto(${i})" onkeydown="if(event.key==='Enter')pickPhoto(${i})"><img src="${imgSrc(p)}" alt="${esc(p.name)}"><span>${esc(p.name)}</span></div>`).join('')||'<span class="hint">このフォルダに写真がありません</span>';
+  const used=usedPhotoIds(j);
+  document.getElementById('pickerGrid').innerHTML=c.photos.map((p,i)=>`<div tabindex="0" role="button"${usedAttr(used,p)} onclick="pickPhoto(${i})" onkeydown="if(event.key==='Enter')pickPhoto(${i})"><img src="${imgSrc(p)}" alt="${esc(p.name)}"><span>${usedTag(used,p)}${esc(p.name)}</span></div>`).join('')||'<span class="hint">このフォルダに写真がありません</span>';
   showPicker();
 }
 /* v15.14: 開く = クラス on + インラインの display を消す (共通の init が付ける display:none 対策) · 見えなければ理由を表示 */
@@ -1318,8 +1335,9 @@ function openBalingPicker(key,target,idx){
   PKB={key,target,idx,list,last:document.activeElement};
   document.getElementById('pickerTitle').textContent=`BALING · ${B_JA[target]}${target==='open'||target==='rebale'?' #'+(idx+1):''} の写真を選ぶ`;
   const typ={goods_yard:'全景',inspector:'検査員',open_bale:'開梱',rebale:'再梱包',other:'その他'};
+  const used=usedPhotoIds(j);
   document.getElementById('pickerGrid').innerHTML=`<label class="btn btn-ghost btn-sm" style="cursor:pointer;align-self:center;">＋ PC の写真を追加<input type="file" accept="image/*" multiple style="display:none" onchange="addLocalBalingPhotos(this.files)"></label>`+
-    (list.map((p,i)=>`<div tabindex="0" role="button" onclick="pickBalingPhoto(${i})" onkeydown="if(event.key==='Enter')pickBalingPhoto(${i})"><img src="${imgSrc(p)}" alt="${esc(p.name)}"><span>${p.local?'PC · ':''}${esc(p.name)}${p.type?' · '+(typ[p.type]||p.type):''}${p.zip?' · '+(p.zip==='press'?'プレス':'バラ'):''}</span></div>`).join('')||'<span class="hint">写真がありません — PC の写真を追加できます</span>');
+    (list.map((p,i)=>`<div tabindex="0" role="button"${usedAttr(used,p)} onclick="pickBalingPhoto(${i})" onkeydown="if(event.key==='Enter')pickBalingPhoto(${i})"><img src="${imgSrc(p)}" alt="${esc(p.name)}"><span>${usedTag(used,p)}${p.local?'PC · ':''}${esc(p.name)}${p.type?' · '+(typ[p.type]||p.type):''}${p.zip?' · '+(p.zip==='press'?'プレス':'バラ'):''}</span></div>`).join('')||'<span class="hint">写真がありません — PC の写真を追加できます</span>');
   showPicker();
 }
 function pickBalingPhoto(i){
@@ -1546,7 +1564,7 @@ window.addEventListener('message',function(e){
 LEENAI.init({
   sys:'C-02',
   name:'COTECNAレポートツール',
-  version:'15.17',
+  version:'15.18',
   date:'2026-12-14',
   desc:'COMPASS・COTECNA 検査書類・SharePoint の写真から COTECNA 検査レポート (VAN・BALING) を作成します',
   onReady:startTool,

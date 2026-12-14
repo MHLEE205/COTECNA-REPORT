@@ -1,0 +1,911 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://mhlee205.github.io/LEENAI_COMMON/v1/leenai-common.css">
+<script src="https://mhlee205.github.io/LEENAI_COMMON/v1/leenai-common.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  .k-main { max-width: 1280px; margin: 0 auto; padding: 16px; }
+  .k-card { background: var(--read); border: 1px solid var(--border, rgba(127,127,127,.25)); border-radius: 8px; padding: 14px 16px; margin-bottom: 14px; color: var(--text); }
+  .k-card h2 { font-size: 14px; margin: 0 0 10px; color: var(--text); }
+  .k-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .k-row input { background: var(--read); color: var(--text); border: 1px solid var(--text3); border-radius: 6px; padding: 7px 10px; font-size: 14px; width: 200px; font-family: Consolas, monospace; }
+  .k-btn { background: var(--accent-btn); color: #fff; border: 0; border-radius: 6px; padding: 8px 16px; font-size: 13px; cursor: pointer; }
+  .k-btn:hover { filter: brightness(1.1); }
+  .k-btn2 { background: transparent; color: var(--accent); border: 1px solid var(--accent); border-radius: 5px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+  .k-head { margin-top: 10px; font-size: 13px; color: var(--text2); }
+  .k-note { font-size: 12px; color: var(--text2); line-height: 1.6; }
+  table.k-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.k-tbl th { background: var(--frame); color: var(--text); font-weight: 700; text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--text3); white-space: nowrap; }
+  table.k-tbl td { padding: 7px 8px; border-bottom: 1px solid rgba(127,127,127,.2); vertical-align: top; }
+  table.k-tbl td.c { text-align: center; }
+  table.k-tbl tr.bad td { opacity: .85; }
+  table.k-tbl tr.det td { background: var(--frame); }
+  .sub { color: var(--text2); font-size: 12px; }
+  .mono { font-family: Consolas, monospace; }
+  .ok { color: var(--ok); font-weight: 700; }
+  .no { color: var(--text3); }
+  .err { color: var(--danger); }
+  .badge { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 9px; border: 1px solid var(--warn); color: var(--warn); }
+  table.kv { border-collapse: collapse; font-size: 12px; margin-top: 6px; }
+  table.kv th { text-align: left; color: var(--text2); font-weight: 600; padding: 3px 12px 3px 0; white-space: nowrap; vertical-align: top; }
+  table.kv td { padding: 3px 0; color: var(--text); }
+  .k-btn.s { padding: 4px 10px; font-size: 12px; margin: 1px 0; }
+  .k-btn.go { background: var(--ok); }
+  .k-btn:disabled { opacity: .35; cursor: not-allowed; filter: none; }
+  table.k-tbl td.iv { border-right: 1px solid rgba(127,127,127,.25); min-width: 170px; }
+  table.k-tbl td.btns { white-space: nowrap; }
+  table.k-tbl tr.done td { opacity: .55; }
+    body.k-embed .ln-header { display: none !important; }
+  #z-drop { display: block; border: 2px dashed var(--text3); border-radius: 10px; padding: 22px; text-align: center; color: var(--text2); font-size: 13px; cursor: pointer; }
+  #z-drop.on { border-color: var(--accent); background: rgba(80,140,255,.08); color: var(--text); }
+  #z-alert > div { padding: 6px 10px; border-radius: 6px; margin-bottom: 4px; font-size: 13px; }
+  #z-alert .err { background: rgba(220,60,60,.12); }
+  #z-alert .warnline { background: rgba(230,160,30,.14); color: var(--warn); }
+  #z-alert .ok { background: rgba(40,160,90,.10); }
+  .warn { color: var(--warn); }
+  table.k-tbl td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  table.k-tbl tr.co td { background: var(--frame); font-weight: 700; padding: 4px 8px; }
+  table.k-tbl td.br { padding-left: 22px; }
+  table.k-tbl tr.lv-bad td:first-child { box-shadow: inset 3px 0 var(--danger); }
+  table.k-tbl tr.lv-warn td:first-child { box-shadow: inset 3px 0 var(--warn); }
+  #z-issues > div, #z-issues > details { font-size: 12px; margin-bottom: 4px; line-height: 1.6; }
+  .chip { display: inline-block; border: 1px solid var(--text3); border-radius: 12px; padding: 1px 8px; margin: 2px; font-size: 12px; font-family: Consolas, monospace; }
+  .chip a { color: var(--danger); text-decoration: none; margin-left: 4px; }
+  textarea.z-in { width: 100%; min-height: 54px; background: var(--read); color: var(--text); border: 1px solid var(--text3); border-radius: 6px; padding: 6px 8px; font-family: Consolas, monospace; font-size: 13px; box-sizing: border-box; }
+  #z-issues summary { cursor: pointer; }
+  #z-log { max-height: 180px; overflow: auto; font-size: 12px; font-family: Consolas, monospace; }
+  #z-log .ok { font-weight: 400; }
+</style>
+</head>
+<body>
+<div id="app" style="display:none">
+<!-- ln-header は LEENAI が挿入 -->
+<div class="k-main">
+  <div class="k-card">
+    <div class="k-row" style="justify-content:space-between">
+      <h2 style="margin:0">① シールの足りない場所</h2>
+      <div class="k-row"><span class="sub" id="z-plan"></span><button class="k-btn2" onclick="loadAll()">COMPASS・SEAL 記録から更新</button></div>
+    </div>
+    <div id="z-alert" style="margin-top:8px"><span class="sub">読み込み中…</span></div>
+  </div>
+
+  <div class="k-card">
+    <div class="k-row" style="justify-content:space-between">
+      <h2 style="margin:0">② 場所ごとの在庫</h2>
+      <div class="k-row"><button class="k-btn2" id="z-toggle" onclick="toggleAll()">すべての場所</button>
+        <button class="k-btn2" onclick="stockExcel()" title="今までの COTECNAシール管理表と同じ形 (在庫・必要本数・残数・日ごとの予定 / 場所ごとの番号)">⬇ シール管理表 Excel</button>
+        <button class="k-btn2" onclick="archiveExcel()" title="使い切って「済」にした回の台帳 (COTECNAシール管理表使用済み分と同じ形)">⬇ 使用済み台帳 Excel</button>
+        <button class="k-btn2" onclick="reportExcel()" title="COTECNA から届いた台帳に使用日・検査番号・コンテナを記入したもの">⬇ COTECNA 報告 Excel</button></div>
+    </div>
+    <div class="sub" id="z-head" style="margin-top:6px"></div>
+    <div id="z-done" style="margin-top:6px;font-size:13px"></div>
+    <table class="k-tbl" style="margin-top:8px">
+      <thead><tr><th>場所</th><th title="押すと番号を表示">在庫</th><th>予定 (自主)</th><th>予定の内訳</th><th>予定後の残り</th><th title="SEAL 記録の最近の使用ペース">週あたり</th><th>判定</th><th>足りなくなる日</th></tr></thead>
+      <tbody id="z-rows"><tr><td colspan="8" class="sub">読み込み中…</td></tr></tbody>
+    </table>
+    <div class="k-note" style="margin-top:10px">
+      <b>在庫</b> … その場所に送ったシールのうち、台帳にも SEAL 記録にも使用が無く、不良・返送でもないもの (数字を押すと番号)。<br>
+      <b>予定</b> … COMPASS で作業日が今日以降の <b>自主検査</b> コンテナ (1 本 1 シール・SEAL 記録に入ったものは除く)。派遣検査は数えません。<br>
+      <b>使用済み</b> … C-02 の SEAL 記録を開くたびに直接読みます (ダウンロード・取り込みは不要)。<br>
+      <b>判定</b> … 場所ごとの目安はマスタ <b>kso_seal_site</b>: 「残 ○ 本以上」は予定のあとの残り、「○ 日分」はその日数の予定と最近の使用ペースの多い方と比べます。予定も最近の使用も無い場所は知らせません。
+    </div>
+  </div>
+
+  <div class="k-card">
+    <h2>③ Excel を取り込む</h2>
+    <label id="z-drop">ここに Excel を落としてください (複数可) — <b>リニアシール管理表</b> (COTECNA から届く台帳) ・ <b>COTECNAシール管理表</b> (場所ごとの在庫表) ・ <b>COTECNAシール管理表使用済み分</b> (シート名に (終))<br>
+      <span class="sub">種類は自動で見分け、同じものは重ねずに足します。クリックして選ぶこともできます</span>
+      <input type="file" id="z-file" accept=".xlsx,.xls,.xlsm" multiple style="display:none"></label>
+    <h2 style="margin-top:14px">確認が必要なもの</h2>
+    <div id="z-issues"><span class="sub">—</span></div>
+  </div>
+
+  <div class="k-card">
+    <h2>④ シールを送る <span class="sub" style="font-weight:400">— 送付状 (Word) を作り、その場所の在庫に登録</span></h2>
+    <div class="k-row"><select id="z-as-site" onchange="onSiteChange()" style="padding:6px 8px"></select>
+      <input id="z-as-qty" type="number" min="1" placeholder="本数" style="width:90px">
+      <button class="k-btn2" onclick="pickSeals()">本社の在庫から番号を選ぶ</button></div>
+    <div id="z-as-info" class="k-note" style="margin:6px 0"></div>
+    <textarea class="z-in" id="z-as-in" placeholder="送るシールの番号 (範囲も可) 例: JP-9054801~ JP-9054830 / JP-9054801〜830。「番号を選ぶ」で本社の在庫の若い番号から自動で入ります (直してもかまいません)"></textarea>
+    <div class="k-row" style="margin-top:6px">差出人 <input id="z-as-sender" style="width:120px">
+      <button class="k-btn" onclick="addAssign(true)">📄 送付状を作成して登録</button>
+      <button class="k-btn2" onclick="addAssign(false)">登録だけ (送付状なし)</button></div>
+    <div class="k-note" style="margin-top:6px">送付状の宛名・担当・住所はマスタ <b>kso_seal_site</b>、文面は MASTER の <b>assets/seal_letter_template.docx</b>。今までの「COTECNAシール管理表」(シール在庫シート) を ③ に落としても、場所ごとの番号をまとめて登録できます。</div>
+    <h2 style="margin-top:12px">送った記録 <span class="sub" style="font-weight:400">(新しい 10 件)</span></h2>
+    <div id="z-ship" style="font-size:12px"></div>
+  </div>
+
+  <div class="k-card">
+    <h2>⑤ 在庫から外す <span class="sub" style="font-weight:400">— 不良・返送・見当たらないシール</span></h2>
+    <textarea class="z-in" id="z-void-in" placeholder="番号を入れてください (範囲も可・複数はスペース・改行・カンマで区切る) 例: JP-9054101 JP-9054102"></textarea>
+    <div class="k-row" style="margin-top:6px"><input id="z-void-note" placeholder="メモ (任意) 例: 12/10 返送" style="width:260px">
+      <button class="k-btn" onclick="addVoids()">在庫から外す</button></div>
+    <div style="margin-top:8px"><span class="sub">登録済み: </span><span id="z-voids"></span></div>
+  </div>
+
+  <div class="k-card">
+    <h2>記録</h2>
+    <div id="z-log"><span class="sub">—</span></div>
+  </div>
+</div>
+</div>
+<script>
+/* ── C-02 シール在庫 — 画面 ──
+   取り込み: COTECNA から届いたシール台帳 (リニアシール管理表 Excel) と C-02 の SEAL 記録 (COTECNA_SEAL_MASTER Excel) を画面に落とす
+   発送先: 自分の在庫表 (COTECNAシール管理表の「シール在庫」シート・場所ごとの列) の取り込み、または画面で番号と場所を入れる
+   保存: SharePoint settings seal_db_sp_path (seal_db.json・全員共通・If-Match で同時保存を検知)
+   使用: C-02 の SEAL 記録 (settings seal_record_sp_path の JSON) を開くたびに直接読む。Excel を落とした分も足す
+   予定: COMPASS の自主検査コンテナ (作業日が今日以降・1 本 1 シール。派遣検査は検査員のシールなので数えない)
+   場所の名前・不足の目安: マスタ kso_seal_site。コードに会社名は書かない */
+const SEAL_FOOTER = '✦ Powered by LEENAI Automation System';
+let LX = typeof LEENAI !== 'undefined' ? LEENAI : window.LEENAI;
+const $ = id => document.getElementById(id);
+const h = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const Z = { M: null, db: null, plan: [], live: {}, liveAt: '', calc: null, showAll: false, open: {} };
+
+/* ── 文字の正規化 ── */
+const zen = s => String(s ?? '').replace(/[Ａ-Ｚａ-ｚ０-９－]/g, c => c === '－' ? '-' : String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[\s　]+/g, ' ').trim();
+const nk = s => zen(s).replace(/[\s()（）\-_・]/g, '').toUpperCase();
+const isoDay = dt => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+function isoOf(v) {                                  // Excel の日付 (Date / 文字列 / 数値) → YYYY-MM-DD
+  if (!v && v !== 0) return '';
+  if (v instanceof Date) return isNaN(v) ? '' : isoDay(v);
+  if (typeof v === 'number') { const d = new Date(Math.round((v - 25569) * 864e5)); return isoDay(new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())); }
+  const m = /(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(String(v));
+  return m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : '';
+}
+/* シール番号: JP-9xxxxxx (数字 7 桁)。0 が 1 つ多い打ち間違い (JP-90052092) は、台帳にある番号になる時だけ直す */
+function canonSeal(raw, known) {
+  const s = zen(raw).toUpperCase().replace(/\s/g, '');
+  if (!s) return { no: null, empty: true };
+  const m = /^JP-?(\d+)$/.exec(s);
+  if (!m) return { no: null, bad: s };
+  const d = m[1];
+  if (d.length === 7) return { no: 'JP-' + d };
+  if (d.length === 8 && d[1] === '0') { const c = 'JP-' + d[0] + d.slice(2); if (!known || known.has(c)) return { no: c, fixed: s }; }
+  return { no: null, bad: s };
+}
+
+/* ── COMPASS (読み取りのみ) ── */
+async function dv(path) {
+  const tok = await LX.auth.token('dataverse');
+  let url = LX.DV_URL + '/api/data/v9.2/' + path, out = [];
+  while (url) {
+    const r = await fetch(url, { headers: { Authorization: 'Bearer ' + tok, Accept: 'application/json', 'OData-Version': '4.0',
+      Prefer: 'odata.maxpagesize=5000,odata.include-annotations="OData.Community.Display.V1.FormattedValue"' } });
+    if (!r.ok) throw new Error(`COMPASS ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    const j = await r.json();
+    if (!('value' in j)) return j;
+    out = out.concat(j.value); url = j['@odata.nextLink'] || null;
+  }
+  return out;
+}
+const fv = (row, k) => row[k + '@OData.Community.Display.V1.FormattedValue'] || '';
+async function dvIn(entity, field, ids, select, size = 20) {
+  const out = [];
+  for (let i = 0; i < ids.length; i += size)
+    out.push(...await dv(`${entity}?$filter=(${ids.slice(i, i + size).map(id => `${field} eq ${id}`).join(' or ')})&$select=${select}`));
+  return out;
+}
+/* 自主検査の予定: 作業日が今日以降・crcf9_inspection = はい のコンテナ */
+async function loadPlan() {
+  const today = isoDay(new Date());
+  const ct = await dv(`crcf9_container_informations?$filter=crcf9_work_date ge ${today} and crcf9_inspection eq true&$select=crcf9_container_no,crcf9_work_date,_crcf9_parker_plant_id_value`);
+  const pids = [...new Set(ct.map(c => c._crcf9_parker_plant_id_value).filter(Boolean))];
+  const name = Object.fromEntries((await dvIn('crcf9_packer_plants', 'crcf9_packer_plantid', pids, 'crcf9_packer_plantid,crcf9_plant')).map(r => [r.crcf9_packer_plantid, r.crcf9_plant || '']));
+  Z.plan = ct.map(c => ({ date: String(c.crcf9_work_date || '').slice(0, 10), ct: zen(c.crcf9_container_no).toUpperCase(),
+    plant: name[c._crcf9_parker_plant_id_value] || fv(c, '_crcf9_parker_plant_id_value') }));
+}
+
+/* ── C-02 の SEAL 記録 (C-02 がコンテナごとに保存している JSON・読み取りのみ) ── */
+async function loadLive() {
+  const path = Z.M.settings.seal_record_sp_path;
+  Z.live = {}; Z.liveAt = '';
+  if (!path) return;
+  const r = await gfetch(GRAPH + LX.SP.DRIVE_ID + '/root:/' + spEnc(path) + ':/content');
+  if (r.status === 404) { log('⚠ C-02 の SEAL 記録が見つかりません (settings seal_record_sp_path)', 'err'); return; }
+  if (!r.ok) throw new Error('C-02 の SEAL 記録 ' + r.status);
+  const m = await r.json();
+  for (const x of Object.values(m.records || {})) {
+    const ct = zen(x.ct_no).toUpperCase();
+    if (!ct) continue;
+    const rec = { date: isoOf(x.work_date), iv: zen(x.iv_no), vo: zen(x.vo_no), p: zen(x.partial), ct, seal: zen(x.seal_no), place: zen(x.plant_jp) || zen(x.packer) };
+    Z.live[ct + '|' + rec.seal.toUpperCase()] = rec;
+  }
+  Z.liveAt = new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
+}
+/* Excel を落とした分 + C-02 から直接読んだ分 (同じ CT・シールは 1 件) */
+function allRecords() {
+  const all = Object.assign({}, Z.db ? Z.db.records : {}, Z.live);
+  // シール番号がまだ無い古い行は、同じ CT にシールの入った行があれば数えない
+  const sealed = new Set(Object.values(all).filter(r => r.seal).map(r => r.ct));
+  return Object.values(all).filter(r => r.seal || !sealed.has(r.ct));
+}
+
+/* ── SharePoint (Graph) ── */
+const GRAPH = 'https://graph.microsoft.com/v1.0/drives/';
+const spEnc = p => p.split('/').map(encodeURIComponent).join('/');
+async function gfetch(url, opt = {}) {
+  const tok = await LX.auth.token('graph');
+  opt.headers = Object.assign({ Authorization: 'Bearer ' + tok }, opt.headers || {});
+  return fetch(url, opt);
+}
+const emptyDb = () => ({ title: 'C-02 シール在庫', batches: {}, seals: {}, records: {}, voids: {}, assign: {}, imports: [] });
+async function readDb() {
+  const base = GRAPH + LX.SP.DRIVE_ID + '/root:/' + spEnc(Z.M.settings.seal_db_sp_path);
+  const meta = await gfetch(base);
+  if (meta.status === 404) return { db: emptyDb(), etag: null };
+  if (!meta.ok) throw new Error('シールのデータ ' + meta.status);
+  const etag = (await meta.json()).eTag;
+  const c = await gfetch(base + ':/content');
+  if (!c.ok) throw new Error('シールのデータ ' + c.status);
+  return { db: Object.assign(emptyDb(), await c.json()), etag };
+}
+/* 読み直してから変えて保存 (他の人の取り込みを消さない)。同時保存は If-Match で検知して最大 3 回やり直す */
+async function mutateDb(fn) {
+  const path = Z.M.settings.seal_db_sp_path, base = GRAPH + LX.SP.DRIVE_ID + '/root:/' + spEnc(path);
+  for (let t = 0; t < 3; t++) {
+    const { db, etag } = await readDb();
+    const res = fn(db);
+    db.updated_at = new Date().toISOString(); db.updated_by = LX.user.email || ''; db.footer = SEAL_FOOTER;
+    if (!etag) await ensureFolder(path.split('/').slice(0, -1).join('/'));
+    const w = await gfetch(base + ':/content', { method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, etag ? { 'If-Match': etag } : {}), body: JSON.stringify(db) });
+    if (w.ok) { Z.db = db; return res; }
+    if (w.status !== 412 && w.status !== 409) throw new Error('シールのデータの保存 ' + w.status);
+  }
+  throw new Error('保存が混み合っています。もう一度お試しください');
+}
+/* 使用済み台帳 (使い切った回の台帳・別ファイル。開く時は読まず、取り込み・済・出力の時だけ) */
+async function mutateArchive(fn) {
+  const path = Z.M.settings.seal_archive_sp_path;
+  if (!path) throw new Error('settings の seal_archive_sp_path が空です');
+  const base = GRAPH + LX.SP.DRIVE_ID + '/root:/' + spEnc(path);
+  for (let t = 0; t < 3; t++) {
+    const { data, etag } = await readArchive();
+    const res = fn(data);
+    data.updated_at = new Date().toISOString(); data.updated_by = LX.user.email || ''; data.footer = SEAL_FOOTER;
+    if (!etag) await ensureFolder(path.split('/').slice(0, -1).join('/'));
+    const w = await gfetch(base + ':/content', { method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, etag ? { 'If-Match': etag } : {}), body: JSON.stringify(data) });
+    if (w.ok) return res;
+    if (w.status !== 412 && w.status !== 409) throw new Error('使用済み台帳の保存 ' + w.status);
+  }
+  throw new Error('保存が混み合っています。もう一度お試しください');
+}
+async function readArchive() {
+  const base = GRAPH + LX.SP.DRIVE_ID + '/root:/' + spEnc(Z.M.settings.seal_archive_sp_path);
+  const meta = await gfetch(base);
+  if (meta.status === 404) return { data: { title: 'C-02 シール 使用済み台帳', sheets: {} }, etag: null };
+  if (!meta.ok) throw new Error('使用済み台帳 ' + meta.status);
+  const etag = (await meta.json()).eTag;
+  const c = await gfetch(base + ':/content');
+  if (!c.ok) throw new Error('使用済み台帳 ' + c.status);
+  return { data: Object.assign({ sheets: {} }, await c.json()), etag };
+}
+/* Excel のセルを JSON に (日付は {d:'YYYY-MM-DD'}) と戻し */
+const toCell = v => v instanceof Date ? { d: isoOf(v) } : v;
+const fromCell = v => v && typeof v === 'object' && v.d ? new Date(v.d + 'T00:00:00') : v;
+const batchKey = sn => (/\d{6}/.exec(zen(sn)) || [''])[0];
+const isDoneSheet = sn => /[(（]\s*[終済]\s*[)）]/.test(sn);
+
+async function ensureFolder(folder) {
+  const parent = folder.split('/').slice(0, -1).join('/'), name = folder.split('/').pop();
+  const r = await gfetch(GRAPH + LX.SP.DRIVE_ID + '/root:/' + spEnc(folder));
+  if (r.ok) return;
+  const c = await gfetch(GRAPH + LX.SP.DRIVE_ID + '/root:/' + spEnc(parent) + ':/children', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, folder: {}, '@microsoft.graph.conflictBehavior': 'fail' }) });
+  if (!c.ok && c.status !== 409) throw new Error('フォルダ作成 ' + c.status);
+}
+
+/* ── Excel の読み取り (台帳 / SEAL 記録 を自動で見分ける) ── */
+function parseWorkbook(buf, fileName) {
+  const wb = XLSX.read(buf, { type: 'array', cellDates: true });
+  const out = { file: fileName, ledger: [], records: [], assign: [], archive: [], skipped: [] };
+  const idx = siteIndex();
+  for (const sn of wb.SheetNames) {
+    const ws = wb.Sheets[sn];
+    const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
+    const a1 = zen(rows[0] && rows[0][0]), b9 = zen(rows[8] && rows[8][1]);
+    const head = (rows[0] || []).map(zen);
+    if (isDoneSheet(sn) && /SEAL\s*管理表/i.test(a1)) {                  // 使用済み台帳のシート (名前に (終)・(済)): そのまま保存
+      let end = rows.length; while (end > 0 && !rows[end - 1].some(c => zen(c))) end--;
+      out.archive.push({ name: sn, key: batchKey(sn), aoa: rows.slice(0, end).map(r => { let e = r.length; while (e > 0 && !zen(r[e - 1])) e--; return r.slice(0, e).map(toCell); }) });
+      if (!/Seal\s*No/i.test(b9)) continue;                // 古い形 (2021 年ごろ) は保存だけ
+    }
+    if (/SEAL\s*管理表/i.test(a1) && /Seal\s*No/i.test(b9)) {                 // 台帳: 1 シート = COTECNA から届いた 1 回分
+      const batch = { name: isDoneSheet(sn) ? batchKey(sn) || sn : sn, closed: isDoneSheet(sn), date: isoOf(rows[1] && rows[1][5]), from: zen(rows[1] && rows[1][1]), notes: rows.slice(3, 7).map(r => zen(r[1])), rows: [] };
+      for (const r of rows.slice(9)) {
+        if (!zen(r[1])) continue;
+        batch.rows.push({ seal: zen(r[1]), date: isoOf(r[2]), vop: zen(r[3]), ct: zen(r[4]).toUpperCase(), place: zen(r[5]) });
+      }
+      out.ledger.push(batch);
+    } else if (head.includes('COTECNA SEAL') && head.some(x => /CT番号/.test(x))) {   // C-02 SEAL 記録
+      const col = k => head.findIndex(x => x === k || x.startsWith(k));
+      const ix = { date: col('検査日'), iv: col('IV番号'), vo: col('VO番号'), p: col('Partial'), ct: col('CT番号'), seal: col('COTECNA SEAL'), place: col('営業所(JP)'), packer: col('PACKER') };
+      for (const r of rows.slice(1)) {
+        const ct = zen(r[ix.ct]).toUpperCase();
+        if (!ct) continue;
+        out.records.push({ date: isoOf(r[ix.date]), iv: zen(r[ix.iv]), vo: zen(r[ix.vo]), p: zen(r[ix.p]), ct, seal: zen(r[ix.seal]), place: zen(r[ix.place]) || zen(r[ix.packer]) });
+      }
+    } else {                                                 // 自分の在庫表: 上の方の 1 行に場所名が並び、その下に番号
+      let hr = -1;
+      for (let i = 0; i < Math.min(rows.length, 6) && hr < 0; i++) if (rows[i].filter(c => idx[nk(c)]).length >= 3) hr = i;
+      const cols = hr < 0 ? [] : rows[hr].map((c, j) => [j, zen(c)]).filter(([, c]) => c);
+      let n = 0;
+      for (const [j, site] of cols) for (const r of rows.slice(hr + 1)) { const c = canonSeal(r[j]); if (c.no) { out.assign.push({ no: c.no, site }); n++; } }
+      if (!n) out.skipped.push(sn); else out.assignSheet = sn;
+    }
+  }
+  return out;
+}
+function applyImport(db, x) {
+  const n = { batches: 0, seals: 0, newSeals: 0, records: 0, newRecords: 0 };
+  const from = String(Z.M.settings.seal_batch_from || '');
+  for (const b of x.ledger) {
+    if (from && b.name < from) { if (!b.closed) n.old = (n.old || 0) + 1; continue; }     // 昔の回 (使い切り) は数えない
+    const rows = b.rows.map(r => [canonSeal(r.seal), r]).filter(([c]) => c.no);
+    if (!rows.length) continue;                              // 番号の形が違う回 (古い C- 番号など)
+    db.batches[b.name] = Object.assign(db.batches[b.name] || {}, { name: b.name, date: b.date, from: b.from, notes: b.notes, file: x.file, at: new Date().toISOString() },
+      b.closed ? { closed: true, closed_at: new Date().toISOString() } : {});
+    n.batches++;
+    for (const [c, r] of rows) {
+      const old = db.seals[c.no];
+      if (!old) n.newSeals++;
+      const led = (r.ct || r.vop || r.date) ? { date: r.date, vop: r.vop, ct: r.ct } : null;
+      // 届いたばかりの台帳 (使用欄が空) で、前に取り込んだ使用・場所を消さない
+      db.seals[c.no] = { batch: b.name, site: r.place || (old && old.site) || '', led: led || (old && old.led) || null };
+      n.seals++;
+    }
+  }
+  for (const r of x.records) {
+    const key = r.ct + '|' + zen(r.seal).toUpperCase();
+    if (!db.records[key]) n.newRecords++;
+    db.records[key] = r; n.records++;
+  }
+  for (const a of x.assign) {
+    if (!db.assign[a.no] || db.assign[a.no].site !== a.site) n.assign = (n.assign || 0) + 1;
+    db.assign[a.no] = { site: a.site, at: new Date().toISOString(), by: LX.user.email || '', src: x.file };
+  }
+  db.imports.unshift({ file: x.file, at: new Date().toISOString(), by: LX.user.email || '', ...n });
+  db.imports = db.imports.slice(0, 50);
+  return n;
+}
+
+/* ── 集計 ── */
+function siteIndex() {
+  const idx = {};
+  for (const s of Z.M.site) for (const a of String(s.aliases || '').split(';').map(nk).filter(Boolean)) idx[a] = s.site_key;
+  return idx;
+}
+function calc() {
+  const db = Z.db, idx = siteIndex(), st = Z.M.settings;
+  const siteOf = name => idx[nk(name)] || '';
+  const known = new Set(Object.keys(db.seals));
+  const today = isoDay(new Date());
+  const I = { badNo: [], fixed: [], unknown: [], dup: [], noSeal: 0, unmapped: {}, planUnmapped: {}, toReport: 0, conflict: [] };
+  const rec = {};                                             // シール → SEAL 記録 (CT ごと 1 件)
+  const sealedCt = new Set();
+  for (const r of allRecords()) {
+    if (!r.seal) { if (r.date >= isoDay(new Date(Date.now() - 30 * 864e5))) I.noSeal++; continue; }
+    const c = canonSeal(r.seal, known);
+    if (!c.no) { I.badNo.push(r); continue; }
+    if (c.fixed) I.fixed.push({ from: c.fixed, to: c.no, r });
+    if (!known.has(c.no)) { I.unknown.push({ no: c.no, r }); }
+    sealedCt.add(r.ct);
+    (rec[c.no] = rec[c.no] || []).some(x => x.ct === r.ct) || rec[c.no].push(r);
+  }
+  for (const [no, list] of Object.entries(rec)) {
+    const led = db.seals[no] && db.seals[no].led;
+    const cts = new Set(list.map(x => x.ct).concat(led && led.ct ? [led.ct] : []));
+    if (cts.size > 1) I.dup.push({ no, cts: [...cts] });
+    if (db.seals[no] && !led) I.toReport++;
+  }
+  const S = {};
+  for (const s of Z.M.site) S[s.site_key] = { s, stock: [], used: 0, rateN: 0, plan: {}, planTotal: 0 };
+  const hq = [];                                             // まだどこにも送っていない (本社にある) シール
+  const from = String(st.seal_batch_from || '');
+  const closed = new Set(String(st.seal_batch_closed || '').split(/[;,\s]+/).filter(Boolean));
+  for (const b of Object.values(db.batches)) if (b.closed) closed.add(b.name);
+  const left = {};                                          // 回ごとの残り (使い切ったら「済」にできる)
+  for (const b of Object.values(db.batches)) if (!closed.has(b.name) && !(from && b.name < from)) left[b.name] = 0;
+  for (const [no, x] of Object.entries(db.seals)) {
+    if (from && x.batch < from) continue;                    // 昔の回
+    if (x.led || rec[no] || db.voids[no]) continue;          // 使用済み・不良
+    if (x.batch in left) left[x.batch]++;
+    const raw = (db.assign[no] && db.assign[no].site) || x.site;
+    if (!raw && closed.has(x.batch)) continue;               // 締めた回: 場所の無い残りは数えない
+    if (!raw) { hq.push(no); continue; }
+    const k = siteOf(raw);
+    if (!k) { I.unmapped[raw] = (I.unmapped[raw] || 0) + 1; continue; }
+    S[k].stock.push(no);
+  }
+  const rateFrom = isoDay(new Date(Date.now() - (parseInt(st.seal_rate_days || '60', 10) || 60) * 864e5));
+  const rateDays = parseInt(st.seal_rate_days || '60', 10) || 60;
+  for (const r of allRecords()) {
+    if (!r.seal || r.date < rateFrom || r.date > today) continue;
+    const k = siteOf(r.place); if (k) S[k].rateN++;
+  }
+  for (const p of Z.plan) {
+    if (sealedCt.has(p.ct)) continue;                        // もう封印済み (SEAL 記録にある)
+    const k = siteOf(p.plant);
+    if (!k) { I.planUnmapped[p.plant || '(場所なし)'] = (I.planUnmapped[p.plant || '(場所なし)'] || 0) + 1; continue; }
+    S[k].plan[p.date] = (S[k].plan[p.date] || 0) + 1; S[k].planTotal++;
+  }
+  const defCover = parseInt(st.seal_default_cover_days || '7', 10) || 7;
+  for (const x of Object.values(S)) {
+    x.rate = x.rateN / rateDays;                              // 本 / 日
+    const min = parseInt(x.s.min_stock || '', 10) || 0;
+    const cover = x.s.cover_days ? (parseInt(x.s.cover_days, 10) || 0) : (min ? 0 : defCover);
+    const stock = x.stock.length, rest = stock - x.planTotal;
+    const until = isoDay(new Date(Date.now() + cover * 864e5));
+    const planIn = Object.entries(x.plan).filter(([d]) => d <= until).reduce((a, [, n]) => a + n, 0);
+    const need = cover ? Math.max(planIn, Math.ceil(x.rate * cover)) : 0;
+    x.min = min; x.cover = cover; x.need = need; x.rest = rest;
+    x.level = 'ok'; x.why = '';
+    x.active = stock > 0 || x.planTotal > 0 || x.rateN > 0;
+    const busy = x.planTotal > 0 || x.rateN > 0;              // 予定も最近の使用も無い場所は知らせない
+    if (!busy) { /* ok */ }
+    else if (rest < 0) { x.level = 'bad'; x.why = `予定 ${x.planTotal} 本に ${-rest} 本足りません`; }
+    else if (min && rest < min) { x.level = 'warn'; x.why = `予定のあと残り ${rest} 本 (目安 ${min} 本以上)`; }
+    else if (cover && stock < need) { x.level = 'warn'; x.why = `${cover} 日分の目安 ${need} 本に対し 在庫 ${stock} 本`; }
+    // 足りなくなる日: 予定を日付順に引き、そのあとは使用ペースで
+    let left = stock; x.runOut = '';
+    for (const d of Object.keys(x.plan).sort()) { left -= x.plan[d]; if (left < 0) { x.runOut = d; break; } }
+    if (!x.runOut && x.rate > 0 && left >= 0) {
+      const last = Object.keys(x.plan).sort().pop() || today;
+      x.runOut = '≈' + isoDay(new Date(new Date(last + 'T00:00:00').getTime() + (left / x.rate) * 864e5));
+    }
+  }
+  Z.calc = { S, I, rec, hq, done: Object.keys(left).filter(k => left[k] === 0).sort(), closed };
+}
+
+/* ── 画面 ── */
+function log(msg, cls = '') { const el = $('z-log'); el.insertAdjacentHTML('afterbegin', `<div class="${cls}">${h(msg)}</div>`); }
+const md = d => d ? d.replace(/^≈/, '').slice(5).replace('-', '/') : '';
+function render() {
+  const { S, I } = Z.calc;
+  const sites = Z.M.site.map(s => S[s.site_key]);
+  const bad = sites.filter(x => x.level !== 'ok');
+  $('z-alert').innerHTML = bad.length ? bad.map(x => `<div class="${x.level === 'bad' ? 'err' : 'warnline'}">⚠ <b>${h(name(x.s))}</b> — ${h(x.why)}${x.runOut ? ` (${x.runOut.startsWith('≈') ? '約 ' : ''}${md(x.runOut)} に足りなくなる見込み)` : ''}</div>`).join('')
+    : '<div class="ok">✅ すべての場所でシールは足りています</div>';
+  let lastCo = '', html = '';
+  for (const x of sites) {
+    if (!Z.showAll && !x.active && x.level === 'ok') continue;
+    if (x.s.branch && x.s.company !== lastCo) html += `<tr class="co"><td colspan="8">${h(x.s.company)}</td></tr>`;
+    lastCo = x.s.branch ? x.s.company : '';
+    const plan = Object.entries(x.plan).sort().map(([d, n]) => `${md(d)} ${n}`).join('・');
+    const rule = x.min ? `残 ${x.min} 本以上` : `${x.cover} 日分`;
+    html += `<tr class="lv-${x.level}">
+      <td class="${x.s.branch ? 'br' : ''}"><b>${h(x.s.branch || x.s.company)}</b></td>
+      <td class="n"><a href="#" onclick="toggleSite('${h(x.s.site_key)}');return false">${x.stock.length}</a></td>
+      <td class="n">${x.planTotal || '—'}</td><td class="sub">${h(plan) || ''}</td>
+      <td class="n"><b>${x.rest}</b></td>
+      <td class="n sub">${x.rate ? (x.rate * 7).toFixed(1) : '—'}</td>
+      <td>${x.level === 'ok' ? '<span class="ok">✅</span>' : `<span class="${x.level === 'bad' ? 'err' : 'warn'}">⚠ ${h(x.why)}</span>`}<br><span class="sub">目安: ${h(rule)}</span></td>
+      <td class="sub">${x.runOut ? (x.runOut.startsWith('≈') ? '約 ' : '') + md(x.runOut) : '—'}</td></tr>
+      <tr id="z-det-${h(x.s.site_key)}" class="det" style="display:${Z.open[x.s.site_key] ? '' : 'none'}"><td colspan="8">${detail(x)}</td></tr>`;
+  }
+  const hq = Z.calc.hq;
+  if (Object.keys(Z.db.seals).length) html += `<tr class="co"><td><b>本社 (未発送)</b></td><td class="n"><a href="#" onclick="toggleSite('_HQ');return false">${hq.length}</a></td><td colspan="6" class="sub">COTECNA から届き、まだどの場所にも送っていないシール (④ で発送先を登録)</td></tr>
+    <tr id="z-det-_HQ" class="det" style="display:${Z.open._HQ ? '' : 'none'}"><td colspan="8">${detail({ stock: hq })}</td></tr>`;
+  $('z-rows').innerHTML = html || '<tr><td colspan="8" class="sub">データがありません。下の枠にシール台帳と SEAL 記録の Excel を落としてください</td></tr>';
+  $('z-toggle').textContent = Z.showAll ? '使っている場所だけ' : 'すべての場所';
+  const unm = Object.entries(I.unmapped);
+  const many = (title, items, cls = 'err') => items.length > 6
+    ? `<details class="${cls}"><summary>${title} <b>${items.length}</b> 件</summary>${items.join('、')}</details>` : `<div class="${cls}">${title}: ${items.join('、')}</div>`;
+  $('z-issues').innerHTML = [
+    I.toReport ? `<div>📝 台帳にまだ使用の記入がないシール <b>${I.toReport}</b> 本 (SEAL 記録にはある) → 「COTECNA 報告 Excel」に入ります</div>` : '',
+    I.fixed.length ? many('🔧 0 が 1 つ多い番号を直して数えました', I.fixed.map(f => `${h(f.from)} → ${h(f.to)} (${h(f.r.ct)})`), 'sub') : '',
+    I.badNo.length ? many('⚠ 番号の形が違う (C-02 で直すと、次に開いた時に反映されます)', I.badNo.map(r => `${h(r.seal)} (${h(r.date)} ${h(r.ct)})`)) : '',
+    I.unknown.length ? many('⚠ 台帳に無い番号 (その回の台帳の Excel があれば落としてください)', I.unknown.map(u => `${h(u.no)} (${h(u.r.date)} ${h(u.r.ct)})`)) : '',
+    I.dup.length ? many('⚠ 同じシールに違うコンテナ (台帳か SEAL 記録の書き間違い)', I.dup.map(d => `${h(d.no)} (${d.cts.map(h).join(' / ')})`)) : '',
+    unm.length ? `<div class="err">⚠ 場所が分からないシール (マスタ kso_seal_site の書き方に追加してください): ${unm.map(([k, n]) => `${h(k)} ${n} 本`).join('、')}</div>` : '',
+    Object.keys(I.planUnmapped).length ? `<div class="err">⚠ COMPASS の自主検査で、シールの場所が分からない作業場所 (数えていません・マスタ kso_seal_site に追加してください): ${Object.entries(I.planUnmapped).map(([k, n]) => `${h(k)} ${n} 本`).join('、')}</div>` : '',
+    I.noSeal ? `<div class="sub">SEAL 記録でシール番号がまだ無いコンテナ (直近 30 日): ${I.noSeal} 本</div>` : '',
+  ].join('') || '<span class="sub">確認が必要なものはありません</span>';
+  const done = Z.calc.done;
+  $('z-done').innerHTML = done.length ? `✅ 使い切った回: ${done.map(b => `<b>${h(b)}</b> <button class="k-btn2" data-b="${h(b)}" onclick="closeBatch(this.dataset.b)">「済」にして使用済み台帳へ</button>`).join(' ')}` : '';
+  const sh = (Z.db.shipments || []).slice(0, 10);
+  $('z-ship').innerHTML = sh.length ? sh.map(x => `<div>${h(String(x.at).slice(0, 10))} ${h(x.site)} ${x.seals.length} 本 <span class="sub mono">${h(ranges(x.seals).join('、'))}</span>${x.letter ? ' 📄' : ''}</div>`).join('') : '<span class="sub">まだありません</span>';
+  const v = Object.entries(Z.db.voids || {});
+  $('z-voids').innerHTML = v.length ? v.map(([no, x]) => `<span class="chip">${h(no)}${x.note ? ` <span class="sub">${h(x.note)}</span>` : ''} <a href="#" title="取り消す" data-no="${h(no)}" onclick="unvoid(this.dataset.no);return false">✕</a></span>`).join(' ') : '<span class="sub">なし</span>';
+  const bs = Object.values(Z.db.batches).sort((a, b) => a.name.localeCompare(b.name));
+  $('z-head').textContent = `台帳 ${bs.length} 回分 (${bs.map(b => b.name).join('・') || '—'}) ・シール ${Object.keys(Z.db.seals).length} 本 ・SEAL 記録 ${allRecords().length} 行${Z.liveAt ? ` (C-02 から ${Z.liveAt} に読み込み)` : ''}`
+    + (Z.db.updated_at ? ` ・最終更新 ${String(Z.db.updated_at).slice(0, 16).replace('T', ' ')} ${Z.db.updated_by || ''}` : '');
+}
+const name = s => s.branch ? `${s.company} ${s.branch}` : s.company;
+function ranges(nos) {                                       // JP-9054101..9054110 → まとめて表示
+  const ns = nos.map(n => +n.slice(3)).sort((a, b) => a - b), out = [];
+  for (let i = 0; i < ns.length; i++) { let j = i; while (j + 1 < ns.length && ns[j + 1] === ns[j] + 1) j++; out.push(j > i ? `JP-${ns[i]} 〜 ${String(ns[j]).slice(-3)} (${j - i + 1})` : `JP-${ns[i]}`); i = j; }
+  return out;
+}
+function rangesFull(nos) {                                   // 送付状用: JP-9054901~ JP-9055000
+  const ns = nos.map(n => +n.slice(3)).sort((a, b) => a - b), out = [];
+  for (let i = 0; i < ns.length; i++) { let j = i; while (j + 1 < ns.length && ns[j + 1] === ns[j] + 1) j++; out.push(j > i ? `JP-${ns[i]}~ JP-${ns[j]}` : `JP-${ns[i]}`); i = j; }
+  return out;
+}
+function detail(x) {
+  return `<div class="sub">在庫のシール番号 (${x.stock.length} 本):</div><div class="mono">${ranges(x.stock).map(h).join('、') || '—'}</div>`;
+}
+function toggleSite(k) { Z.open[k] = !Z.open[k]; const el = $('z-det-' + k); if (el) el.style.display = Z.open[k] ? '' : 'none'; }
+function toggleAll() { Z.showAll = !Z.showAll; render(); }
+
+/* ── 取り込み (Excel を落とす) ── */
+async function importFiles(files) {
+  if (!files.length) return;
+  LX.loading.show('Excel を読んでいます…');
+  try {
+    const parsed = [];
+    for (const f of files) {
+      const x = parseWorkbook(new Uint8Array(await f.arrayBuffer()), f.name);
+      if (!x.ledger.length && !x.records.length && !x.assign.length && !x.archive.length) { log(`⚠ ${f.name}: シール台帳でも SEAL 記録でもないようです (読み飛ばしました)`, 'err'); continue; }
+      parsed.push(x);
+      log(`📄 ${f.name}: ${x.archive.length ? `使用済み台帳 ${x.archive.length} シート ` : ''}${x.assign.length ? `在庫表「${x.assignSheet}」の発送先 ${x.assign.length} 本 ` : ''}${x.ledger.length ? `台帳 ${x.ledger.length} シート (${x.ledger.map(b => b.name).join('・')}) ${x.ledger.reduce((a, b) => a + b.rows.length, 0)} 本` : ''}${x.records.length ? `SEAL 記録 ${x.records.length} 行` : ''}${x.skipped.length ? ` ・読まないシート: ${x.skipped.join('・')}` : ''}`);
+    }
+    if (!parsed.length) return;
+    LX.loading.update('保存しています…');
+    const arch = parsed.flatMap(x => x.archive);
+    if (arch.length) {
+      LX.loading.update('使用済み台帳を保存しています…');
+      const added = await mutateArchive(a => {
+        let seq = Math.max(0, ...Object.values(a.sheets).map(s => s.seq || 0)), nNew = 0;
+        for (const s of arch) { if (!a.sheets[s.name]) { nNew++; seq++; } a.sheets[s.name] = { name: s.name, key: s.key, seq: (a.sheets[s.name] && a.sheets[s.name].seq) || seq, aoa: s.aoa }; }
+        return nNew;
+      });
+      log(`📚 使用済み台帳: ${arch.length} シート (新しく ${added})`, 'ok');
+    }
+    const res = await mutateDb(db => parsed.map(x => applyImport(db, x)));
+    res.forEach((n, i) => log(`✅ ${parsed[i].file}: ${n.batches ? `台帳 ${n.batches} 回分・シール ${n.seals} 本 (新しく ${n.newSeals} 本)` : ''}${n.records ? `SEAL 記録 ${n.records} 行 (新しく ${n.newRecords} 行)` : ''}${n.old ? ` (settings seal_batch_from より前の ${n.old} 回分は数えません)` : ''}${parsed[i].assign.length ? ` 発送先 ${parsed[i].assign.length} 本 (変わった ${n.assign || 0} 本)` : ''}`, 'ok'));
+    calc(); render();
+    LX.toast('取り込みました', 'ok');
+  } catch (e) { log('⚠ ' + e.message, 'err'); LX.toast(e.message, 'error'); }
+  finally { LX.loading.hide(); }
+}
+function setupDrop() {
+  const z = $('z-drop');
+  ['dragenter', 'dragover'].forEach(ev => z.addEventListener(ev, e => { e.preventDefault(); z.classList.add('on'); }));
+  ['dragleave', 'drop'].forEach(ev => z.addEventListener(ev, e => { e.preventDefault(); z.classList.remove('on'); }));
+  z.addEventListener('drop', e => importFiles([...e.dataTransfer.files].filter(f => /\.xls[xm]?$/i.test(f.name))));
+  $('z-file').addEventListener('change', e => { importFiles([...e.target.files]); e.target.value = ''; });
+}
+
+/* ── 番号の入力: 1 本ずつ・範囲 (JP-9054801-9054820 / JP-9054801〜820 / JP-9054801~JP-9054820) ── */
+function expandSeals(text) {
+  const known = new Set(Object.keys(Z.db.seals)), ok = [], ng = [];
+  const t = zen(text).toUpperCase().replace(/[〜～~]/g, '~').replace(/\s*~\s*/g, '~');
+  for (const tok of t.split(/[\s,、;]+/).filter(Boolean)) {
+    const m = /^JP-?(\d{7})(?:[-~](?:JP-?)?(\d{1,7}))$/.exec(tok);
+    if (m) {
+      const a = +m[1], b = +(m[1].slice(0, 7 - m[2].length) + m[2]);
+      if (b < a || b - a > 500) { ng.push(tok); continue; }
+      for (let v = a; v <= b; v++) (known.has('JP-' + v) ? ok : ng).push('JP-' + v);
+      continue;
+    }
+    const c = canonSeal(tok, known); (c.no && known.has(c.no) ? ok : ng).push(c.no || tok);
+  }
+  return { ok: [...new Set(ok)], ng };
+}
+/* ── シールを送る: 場所を選ぶ → 本社の在庫から番号を選ぶ → 送付状 (Word) を作り、その場所の在庫に登録 ── */
+const siteByKey = k => Z.M.site.find(s => s.site_key === k);
+function fillSites() {
+  $('z-as-site').innerHTML = '<option value="">場所を選ぶ</option>' + Z.M.site.map(s => `<option value="${h(s.site_key)}">${h(name(s))}</option>`).join('');
+  $('z-as-sender').value = Z.M.settings.seal_sender_name || '';
+}
+/* 送る本数の目安: 判定の目安を満たし、さらに 1 か月ほど持つ量 (10 本単位) */
+function suggestQty(x) {
+  if (!x) return 0;
+  const month = Math.ceil(x.rate * 30);
+  const want = x.min ? x.planTotal + x.min + month : Math.max(x.need, x.planTotal) + month;
+  const lack = want - x.stock.length;
+  return lack > 0 ? Math.ceil(lack / 10) * 10 : 0;
+}
+function onSiteChange() {
+  const k = $('z-as-site').value, s = siteByKey(k), x = Z.calc && Z.calc.S[k];
+  if (!s) { $('z-as-info').innerHTML = ''; return; }
+  const q = suggestQty(x);
+  $('z-as-info').innerHTML = `<b>${h(s.send_company || name(s))}</b> ${s.send_person ? h(s.send_person) + ' 様' : '<span class="err">担当者がマスタにありません</span>'}<br>`
+    + `<span class="sub">${h(s.send_zip || '')} ${h(s.send_address || '')} ${s.send_tel ? 'TEL ' + h(s.send_tel) : ''}</span><br>`
+    + `在庫 ${x ? x.stock.length : 0} 本・予定 ${x ? x.planTotal : 0} 本・週あたり ${x && x.rate ? (x.rate * 7).toFixed(1) : '—'} 本 → <b>送る目安 ${q} 本</b> <span class="sub">(判定の目安 + 1 か月分)</span>`;
+  $('z-as-qty').value = q || '';
+}
+function pickSeals() {
+  const n = parseInt($('z-as-qty').value, 10) || 0;
+  if (n <= 0) { LX.toast('本数を入れてください', 'warn'); return; }
+  const hq = [...Z.calc.hq].sort();
+  if (hq.length < n) LX.toast(`本社の在庫が ${hq.length} 本しかありません`, 'warn');
+  $('z-as-in').value = rangesFull(hq.slice(0, n)).join('\n');
+}
+async function addAssign(withLetter) {
+  const k = $('z-as-site').value, site = siteByKey(k);
+  if (!site) { LX.toast('場所を選んでください', 'warn'); return; }
+  const { ok, ng } = expandSeals($('z-as-in').value);
+  if (ng.length) { LX.toast(`台帳に無い番号: ${ng.slice(0, 10).join(', ')}${ng.length > 10 ? ' …' : ''}`, 'warn'); return; }
+  if (!ok.length) { LX.toast('番号を入れてください', 'warn'); return; }
+  const busy = ok.filter(no => Z.calc.rec[no] || (Z.db.seals[no] && Z.db.seals[no].led) || Z.db.voids[no]);
+  if (busy.length && !confirm(`使用済み・不良の番号があります: ${busy.slice(0, 10).join(', ')}\nこのまま登録しますか?`)) return;
+  const elsewhere = ok.filter(no => !Z.calc.hq.includes(no));
+  if (elsewhere.length && !confirm(`本社 (未発送) に無い番号 ${elsewhere.length} 本 (別の場所に登録済み) があります。${name(site)} に付け替えますか?`)) return;
+  try {
+    if (withLetter) await makeLetter(site, ok);
+    const label = String(site.aliases || '').split(';')[0] || site.company, at = new Date().toISOString();
+    await mutateDb(db => {
+      for (const no of ok) db.assign[no] = { site: label, at, by: LX.user.email || '', src: withLetter ? 'letter' : 'manual' };
+      (db.shipments = db.shipments || []).unshift({ at, site_key: k, site: name(site), seals: ok, letter: !!withLetter, by: LX.user.email || '' });
+      db.shipments = db.shipments.slice(0, 200);
+    });
+    log(`📦 ${withLetter ? '送付状を作成して ' : ''}${name(site)} に ${ok.length} 本: ${ranges(ok).join('、')}`, 'ok');
+    $('z-as-in').value = '';
+    calc(); render(); onSiteChange();
+  } catch (e) { LX.toast(e.message, 'error'); log('⚠ ' + e.message, 'err'); }
+}
+
+/* ── 送付状 (Word): MASTER のひな形 (settings seal_letter_template) の {{…}} を置き換える ── */
+async function makeLetter(site, nos) {
+  const st = Z.M.settings, rel = st.seal_letter_template;
+  if (!rel) throw new Error('settings の seal_letter_template が空です');
+  const r = await gfetch(GRAPH + LX.SP.DRIVE_ID + '/root:/' + spEnc(LX.SP.PATH.MASTER + '/' + rel.replace(/^\.?\//, '')) + ':/content');
+  if (!r.ok) throw new Error('送付状のひな形 ' + r.status);
+  const files = await unzip(new Uint8Array(await r.arrayBuffer()));
+  const esc = v => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  let xml = new TextDecoder().decode(files['word/document.xml']);
+  const lines = rangesFull(nos);
+  // {{RANGE}} の段落を番号の範囲の数だけ繰り返す
+  xml = xml.replace(/<w:p\b(?:(?!<w:p\b)[\s\S])*?\{\{RANGE\}\}[\s\S]*?<\/w:p>/, p => lines.map(l => p.replace('{{RANGE}}', esc(l))).join(''));
+  const val = { COMPANY: site.send_company || name(site), PERSON: site.send_person || '', COUNT: nos.length,
+    SENDER_COMPANY: st.seal_sender_company || '', SENDER_NAME: $('z-as-sender').value.trim() || st.seal_sender_name || '' };
+  xml = xml.replace(/\{\{(\w+)\}\}/g, (m, k) => k in val ? esc(val[k]) : m);
+  files['word/document.xml'] = new TextEncoder().encode(xml);
+  const blob = new Blob([zip(files)], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `COTECNAシール送付状_${name(site).replace(/\s+/g, '')}_${isoDay(new Date()).replace(/-/g, '')}.docx`;
+  document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+/* ZIP (docx) の読み書き: 読み = DecompressionStream、書き = 無圧縮 */
+async function unzip(u8) {
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), out = {};
+  let e = u8.length - 22; while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('ひな形が Word (docx) ではありません');
+  let p = dv.getUint32(e + 16, true);
+  const n = dv.getUint16(e + 10, true);
+  for (let i = 0; i < n; i++) {
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+    const nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+    const fname = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nl));
+    const ds = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true);
+    const raw = u8.subarray(ds, ds + csize);
+    out[fname] = method === 0 ? raw.slice() : new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    p += 46 + nl + xl + cl;
+  }
+  return out;
+}
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = u8 => { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function zip(files) {
+  const enc = new TextEncoder(), parts = [], cen = [];
+  let off = 0;
+  for (const [fname, data] of Object.entries(files)) {
+    const nb = enc.encode(fname), crc = crc32(data);
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true);
+    lh.setUint32(14, crc, true); lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true); lh.setUint16(26, nb.length, true);
+    parts.push(new Uint8Array(lh.buffer), nb, data);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true);
+    ch.setUint32(16, crc, true); ch.setUint32(20, data.length, true); ch.setUint32(24, data.length, true); ch.setUint16(28, nb.length, true); ch.setUint32(42, off, true);
+    cen.push(new Uint8Array(ch.buffer), nb);
+    off += 30 + nb.length + data.length;
+  }
+  const csize = cen.reduce((a, b) => a + b.length, 0), end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, Object.keys(files).length, true); end.setUint16(10, Object.keys(files).length, true);
+  end.setUint32(12, csize, true); end.setUint32(16, off, true);
+  return new Blob([...parts, ...cen, new Uint8Array(end.buffer)]);
+}
+
+/* ── 不良・返送 (番号を手で入れる) ── */
+async function addVoids() {
+  const { ok, ng } = expandSeals($('z-void-in').value);
+  if (ng.length) { LX.toast(`台帳に無い番号: ${ng.join(', ')}`, 'warn'); }
+  if (!ok.length) return;
+  const note = $('z-void-note').value.trim();
+  try {
+    await mutateDb(db => { for (const no of ok) db.voids[no] = { note, at: new Date().toISOString(), by: LX.user.email || '' }; });
+    log(`🚫 不良・返送: ${ok.join('、')}${note ? ` (${note})` : ''}`);
+    $('z-void-in').value = ''; $('z-void-note').value = '';
+    calc(); render();
+  } catch (e) { LX.toast(e.message, 'error'); }
+}
+async function unvoid(no) {
+  if (!confirm(`${no} の不良・返送を取り消しますか?`)) return;
+  try { await mutateDb(db => { delete db.voids[no]; }); log(`↩ 不良・返送を取り消し: ${no}`); calc(); render(); }
+  catch (e) { LX.toast(e.message, 'error'); }
+}
+
+/* 1 回分の台帳 (リニアシール管理表と同じ形)。見出しは取り込んだ台帳の文言、C2 の宛名だけ settings seal_report_to */
+function batchAoa(b) {
+  const db = Z.db, rec = Z.calc.rec, st = Z.M.settings;
+  const nos = Object.keys(db.seals).filter(no => db.seals[no].batch === b.name).sort();
+  const aoa = [['COTECNA SEAL 管理表'], ['', b.from || '', st.seal_report_to || '', '', '', b.date ? new Date(b.date + 'T00:00:00') : ''], [],
+    ...(b.notes || ['', '', '', '']).map(t => ['', t]), [],
+    ['', 'Seal No.', 'Inspection DT', 'VO NO. (検査番号)', 'コンテナNo.', 'Inspection Place']];
+  let n = 0;
+  for (const no of nos) {
+    const x = db.seals[no], led = x.led, r = !led && rec[no] && rec[no][0];
+    if (r) n++;
+    const u = led || (r ? { date: r.date, vop: r.vo && r.p ? `${r.vo}-${r.p}` : r.vo, ct: r.ct } : null);
+    const vd = db.voids[no];
+    const place = x.site || (r && r.place) || (db.assign[no] && db.assign[no].site) || '';
+    aoa.push(['', no, u && u.date ? new Date(u.date + 'T00:00:00') : '', u ? u.vop : (vd ? '不良・返送' + (vd.note ? ` (${vd.note})` : '') : ''), u ? u.ct : '', place]);
+  }
+  return { aoa, n };
+}
+function ledgerSheet(aoa) {
+  const ws = XLSX.utils.aoa_to_sheet(aoa, { cellDates: true });
+  for (const k of Object.keys(ws)) if (ws[k] && ws[k].t === 'd') ws[k].z = 'yyyy/m/d';
+  ws['!cols'] = [{ wch: 3 }, { wch: 13 }, { wch: 12 }, { wch: 18 }, { wch: 14 }, { wch: 16 }, { wch: 12 }, { wch: 12 }];
+  return ws;
+}
+/* 使い切った回を「済」に: 使用を記入した台帳を使用済み台帳へ移し、在庫・報告 Excel から外す */
+async function closeBatch(name) {
+  const b = Z.db.batches[name];
+  if (!b || !confirm(`${name} の回 (シールはすべて使用済み・不良) を「済」にして、使用済み台帳へ移しますか?`)) return;
+  LX.loading.show('使用済み台帳へ移しています…');
+  try {
+    const { aoa } = batchAoa(b);
+    const sheet = `${name}（終）`;
+    await mutateArchive(a => {
+      const seq = Math.max(0, ...Object.values(a.sheets).map(s => s.seq || 0)) + 1;
+      a.sheets[sheet] = { name: sheet, key: name, seq: (a.sheets[sheet] && a.sheets[sheet].seq) || seq, aoa: aoa.map(r => r.map(toCell)) };
+    });
+    await mutateDb(db => { db.batches[name].closed = true; db.batches[name].closed_at = new Date().toISOString(); db.batches[name].closed_by = LX.user.email || ''; });
+    log(`📚 ${name} を「済」にして使用済み台帳へ移しました`, 'ok');
+    calc(); render();
+  } catch (e) { LX.toast(e.message, 'error'); log('⚠ ' + e.message, 'err'); }
+  finally { LX.loading.hide(); }
+}
+/* 使用済み台帳 Excel (取り込んだ順・「済」にした順) */
+async function archiveExcel() {
+  LX.loading.show('使用済み台帳を読んでいます…');
+  try {
+    const { data } = await readArchive();
+    const sheets = Object.values(data.sheets).sort((a, b) => (a.seq || 0) - (b.seq || 0));
+    if (!sheets.length) { LX.toast('使用済み台帳がまだありません (③ に「COTECNAシール管理表使用済み分」を落としてください)', 'warn'); return; }
+    const wb = XLSX.utils.book_new(), used = new Set();
+    for (const s of sheets) {
+      let nm = s.name.slice(0, 31); while (used.has(nm)) nm = nm.slice(0, 29) + '_' + used.size; used.add(nm);
+      XLSX.utils.book_append_sheet(wb, ledgerSheet(s.aoa.map(r => r.map(fromCell))), nm);
+    }
+    XLSX.writeFile(wb, `COTECNAシール管理表使用済み分_${isoDay(new Date()).replace(/-/g, '')}.xlsx`);
+    log(`⬇ 使用済み台帳 Excel (${sheets.length} シート)`);
+  } catch (e) { LX.toast(e.message, 'error'); }
+  finally { LX.loading.hide(); }
+}
+
+/* ── COTECNA への使用報告 (リニアシール管理表と同じ形) ── */
+function reportExcel() {
+  const db = Z.db, rec = Z.calc.rec, st = Z.M.settings;
+  const bs = Object.values(db.batches).filter(b => !Z.calc.closed.has(b.name) && !(st.seal_batch_from && b.name < st.seal_batch_from)).sort((a, b) => a.name.localeCompare(b.name));
+  if (!bs.length) { LX.toast('台帳がまだありません', 'warn'); return; }
+  const wb = XLSX.utils.book_new();
+  let filled = 0;
+  for (const b of bs) {
+    const { aoa, n } = batchAoa(b);
+    filled += n;
+    aoa.push([], ['', SEAL_FOOTER]);
+    XLSX.utils.book_append_sheet(wb, ledgerSheet(aoa), b.name.slice(0, 31));
+  }
+  const d = new Date(), mon = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'][d.getMonth()];
+  XLSX.writeFile(wb, `リニアシール管理表_${mon}.${d.getFullYear()}.xlsx`);
+  log(`⬇ COTECNA 報告 Excel (${bs.length} シート・SEAL 記録から使用を記入 ${filled} 本)`);
+}
+
+/* ── シール管理表 Excel (今までの COTECNAシール管理表と同じ形: 1 枚目 場所ごとの在庫・必要本数・残数・日ごとの予定 / 2 枚目 場所ごとの番号) ── */
+function stockExcel() {
+  if (!Z.calc) return;
+  const { S, hq } = Z.calc, sites = Z.M.site.map(s => S[s.site_key]);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const dates = [...new Set(sites.flatMap(x => Object.keys(x.plan)))].sort();
+  const dcol = i => XLSX.utils.encode_col(5 + i);
+  const last = dates.length ? dcol(dates.length - 1) : 'F';
+  const aoa = [['COTECNA SEAL 管理表', '', '更新日：', today], [],
+    ['', '検査場所', 'シール在庫', '必要本数', '残数', ...dates.map(d => new Date(d + 'T00:00:00'))]];
+  const fx = [];                                             // [行, 列, 式]
+  let lastCo = '';
+  for (const x of sites) {
+    if (x.s.branch && x.s.company !== lastCo) aoa.push(['', x.s.company]);
+    lastCo = x.s.branch ? x.s.company : '';
+    const r = aoa.length + 1;
+    aoa.push(['', x.s.branch || x.s.company, x.stock.length, x.planTotal, x.rest, ...dates.map(d => x.plan[d] || '')]);
+    fx.push([r, 'D', `SUM(F${r}:${last}${r})`, x.planTotal], [r, 'E', `C${r}-D${r}`, x.rest]);
+  }
+  aoa.push(['', '本社 (未発送)', hq.length], [], ['', SEAL_FOOTER]);
+  const ws1 = XLSX.utils.aoa_to_sheet(aoa, { cellDates: true });
+  for (const [r, c, f, v] of fx) ws1[c + r] = { t: 'n', v, f };          // 数を直したら必要本数・残数も変わるように式で
+  for (const k of Object.keys(ws1)) if (ws1[k] && ws1[k].t === 'd') ws1[k].z = k === 'D1' ? 'yyyy/m/d' : 'm"月"d"日"';
+  ws1['!cols'] = [{ wch: 2 }, { wch: 20 }, { wch: 9 }, { wch: 9 }, { wch: 7 }, ...dates.map(() => ({ wch: 7 }))];
+  // 2 枚目: 列 = 場所、下に在庫の番号
+  const cols = sites.filter(x => x.stock.length).map(x => [x.s.branch || x.s.company, [...x.stock].sort()]);
+  if (hq.length) cols.push(['本社 (未発送)', [...hq].sort()]);
+  const height = Math.max(0, ...cols.map(c => c[1].length));
+  const aoa2 = [['シール在庫一覧', '更新日：', today], [], cols.map(c => c[0]), cols.map(c => c[1].length + ' 本')];
+  for (let i = 0; i < height; i++) aoa2.push(cols.map(c => c[1][i] || ''));
+  aoa2.push([], [SEAL_FOOTER]);
+  const ws2 = XLSX.utils.aoa_to_sheet(aoa2, { cellDates: true });
+  if (ws2.C1) ws2.C1.z = 'yyyy/m/d';
+  ws2['!cols'] = cols.map(() => ({ wch: 13 }));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws1, 'シール管理表');
+  XLSX.utils.book_append_sheet(wb, ws2, 'シール在庫');
+  const ymd = isoDay(today).replace(/-/g, '');
+  XLSX.writeFile(wb, `COTECNAシール管理表_${ymd}.xlsx`);
+  log(`⬇ シール管理表 Excel (${sites.filter(x => x.stock.length || x.planTotal).length} 場所・予定 ${dates.length} 日分)`);
+}
+
+/* ── 起動 ── */
+async function loadAll() {
+  LX.loading.show('読み込み中…');
+  try {
+    const g = n => LX.master.get('kso_' + n);
+    const [settings, site] = await Promise.all([g('settings'), g('seal_site')]);
+    Z.M = { settings: Object.fromEntries(settings.map(r => [r.key, r.value || ''])), site };
+    if (!Z.M.settings.seal_db_sp_path) throw new Error('settings の seal_db_sp_path が空です');
+    LX.loading.update('シールのデータ…');
+    Z.db = (await readDb()).db;
+    LX.loading.update('C-02 の SEAL 記録…');
+    await loadLive();
+    LX.loading.update('COMPASS の自主検査の予定…');
+    await loadPlan();
+    fillSites(); calc(); render();
+    $('z-plan').textContent = `COMPASS 自主検査の予定 ${Z.plan.length} 本 (今日以降) を ${new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })} に読み込み`;
+  } catch (e) { log('⚠ ' + e.message, 'err'); LX.toast(e.message, 'error'); }
+  finally { LX.loading.hide(); }
+}
+function embedMode() {
+  if (window.top === window.self) return;
+  document.body.classList.add('k-embed');
+  const send = () => parent.postMessage({ type: 'leenai-seal-height', height: document.documentElement.scrollHeight }, location.origin);
+  new ResizeObserver(send).observe(document.body); send();
+}
+async function startTool() {
+  embedMode();
+  setupDrop();
+  await loadAll();
+}
+
+function parentLeenai() {
+  try {
+    if (window.top === window.self) return null;
+    const P = window.parent.LEENAI;
+    return P && P.auth && P.user && P.user.email ? P : null;
+  } catch (e) { return null; }
+}
+const SEAL_INIT = {
+  sys: 'C-02',
+  name: 'シール在庫',
+  version: '0.3.0',
+  date: '2026-12-14',
+  desc: 'COTECNA シールの場所ごとの在庫と COMPASS の自主検査の予定を比べ、足りない場所を知らせます',
+  onReady: startTool,
+};
+(function boot() {
+  const P = parentLeenai();
+  if (P) {
+    LX = P;
+    for (const a of window.parent.document.documentElement.attributes)
+      if (a.name === 'class' || a.name.startsWith('data-')) document.documentElement.setAttribute(a.name, a.value);
+    document.getElementById('app').style.display = '';
+    startTool();
+  } else if (window.top !== window.self) {
+    document.getElementById('app').style.display = '';
+    document.getElementById('app').innerHTML = '<div class="k-main"><div class="k-card">C-02 にログインしてから開いてください。<br><a href="seal.html" target="_blank" rel="noopener">別のタブで開く</a></div></div>';
+  } else {
+    LEENAI.init(SEAL_INIT);
+  }
+})();
+</script>
+<div class="sub" style="text-align:center;padding:8px">✦ Powered by LEENAI Automation System</div>
+</body>
+</html>

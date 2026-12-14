@@ -9,6 +9,10 @@
 (example.test の値だけ · Graph / AI / 保存は通さない) で pairBales → 日付 → Word (buildReports) を動かす。
 比べる相手 = v15.15 (git の 57bde69:index.html) · 同じ入力で 出力が同じ / 違うことを確かめる。
 
+v15.17 (REQ 0005 「X.13.100569-P3_BALING の自動写真が反映されません」): v15.16 は組を「同じセット」(C-01 がメール 1 通ごとに
+作るセット) の中だけで組んだので、FUJI のように同じ日にメールを何通かに分けて送る業者で 開梱 · 再梱包が別セットになり 組が 0 になった。
+組の単位を 作業日 (セット名の先頭 8 桁 · pairKey) に直したことを ⑧ ~ ⑫ で確かめる (比べる相手 = v15.16 · b4b652f)。
+
 使い方:  python tests/test_baling_date.py [index.html のパス]
 必要: Python Playwright と Chromium · git (v15.15 を取り出す) · ネット (共通ファイルを読むだけ)
 共通ファイルを手元の写しで試すとき: 環境変数 LEENAI_COMMON_DIR=フォルダ
@@ -27,6 +31,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 INDEX = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else HERE.parent / 'index.html'
 COMMON_DIR = os.environ.get('LEENAI_COMMON_DIR')
 OLD_REV = '57bde69'   # v15.15
+OLD16_REV = 'b4b652f'   # v15.16
 
 # 架空の 1 件を作り、pairBales → 日付 → (必要なら) Word まで動かして結果を返す
 RUN = r"""
@@ -65,6 +70,7 @@ async (sc)=>{
   const out={pairs:B.pairs.map(x=>({open:nm(x.open),rebale:nm(x.rebale),date:x.date})),short:B.short,
              goods:B.goods.map(p=>p.date),insp:B.insp.map(p=>p.date),
              issues:job.issues.map(i=>i.level+':'+i.text)};
+  if(sc.draftEmpty)B.pairs=[];   /* 担当者が組を全部消したあと (draftPairs が組を作る) */
   if(sc.draft){ /* 未完成のまま作る (draftPairs) の枠 */
     out.draft=draftPairs(B).map(x=>({open:nm(x.open),rebale:nm(x.rebale),date:x.date}));
   }
@@ -88,6 +94,12 @@ async (sc)=>{
 S1 = '20261130_EXAMPLE_P1'
 S2 = '20261201_EXAMPLE_P1'
 CT2 = [{'ct': 'TEST0000001', 'date': '2026-12-01', 'checked': 2}, {'ct': 'TEST0000002', 'date': '2026-11-30', 'checked': 2}]
+
+F1 = '20261209_1420_ab12'   # FUJI 形: 同じ日のメール 3 通 (C-01 のセット名 = YYYYMMDD_HHMM_hash)
+F2 = '20261209_2133_cd34'
+F3 = '20261209_2134_ef56'
+F4 = '20261210_0905_aa11'
+F5 = '20261210_1130_bb22'
 
 SCENARIOS = {
     # ① セット 2 つ · 番号なし · 各 開梱 2 · 再梱包 2 — CHECK LIST の順 (12-01 が先) はフォルダの日付と逆
@@ -129,6 +141,32 @@ SCENARIOS = {
                        'cts': [{'ct': 'TEST0000001', 'date': '2026-11-30', 'checked': 3}],
                        'photos': [['OPEN_A.JPG', S1, 'open_bale'], ['OPEN_B.JPG', S1, 'open_bale'], ['REB_A.JPG', S2, 'rebale'],
                                   ['OPEN_C.JPG', S2, 'open_bale'], ['REB_C.JPG', S1, 'rebale']]},
+    # ⑧ FUJI の形 (REQ 0005): 同じ日にメール 3 通 = セット 3 つ · 開梱 3 (1420) · 再梱包 2 (2133) + 1 (2134) · 検査数 3
+    'fuji_same_day': {'id': 'H', 'item': 'OCC', 'workDates': ['2026-12-09', '2026-12-10'],
+                      'cts': [{'ct': 'TEST0000001', 'date': '2026-12-09', 'checked': 3}],
+                      'photos': [['バラ１.jpg', F1, 'open_bale'], ['バラ2.jpg', F1, 'open_bale'], ['バラ3.jpg', F1, 'open_bale'],
+                                 ['a81c.jpg', F2, 'rebale'], ['c2e9.jpg', F2, 'rebale'], ['e5d0.jpg', F3, 'rebale'],
+                                 ['ベーラー.jpg', F1, 'goods_yard'], ['検査員.jpg', F1, 'inspector']]},
+    # ⑧-2 番号の組: 同じセットの同じ番号が先 · 無ければ同じ日の別セットの同じ番号
+    'fuji_numbered': {'id': 'L', 'item': 'OCC', 'workDates': ['2026-12-09'],
+                      'cts': [{'ct': 'TEST0000001', 'date': '2026-12-09', 'checked': 2}],
+                      'photos': [['OPEN 1.JPG', F1, 'open_bale'], ['OPEN 2.JPG', F1, 'open_bale'],
+                                 ['REB 2.JPG', F2, 'rebale'], ['REB 1.JPG', F3, 'rebale'], ['REB 1.JPG', F1, 'rebale']]},
+    # ⑨ 別の日のセット同士 (開梱 = 12-09 · 再梱包 = 12-10) — 今まで通り組まない
+    'diff_day': {'id': 'I', 'item': 'OCC', 'workDates': ['2026-12-09', '2026-12-10'],
+                 'cts': [{'ct': 'TEST0000001', 'date': '2026-12-09', 'checked': 2}],
+                 'photos': [['OPEN_A.JPG', F1, 'open_bale'], ['OPEN_B.JPG', F2, 'open_bale'],
+                            ['REB_A.JPG', F4, 'rebale'], ['REB_B.JPG', F4, 'rebale']]},
+    # ⑩ CT フォルダ (日付の無いセット名) 同士 — 開梱 = CT1 · 再梱包 = CT2 は組まない
+    'ct_cross': {'id': 'J', 'item': 'OCC', 'workDates': ['2026-12-09'],
+                 'cts': [{'ct': 'TEST0000001', 'date': '2026-12-09', 'checked': 2}],
+                 'photos': [['OPEN_A.JPG', 'TEST0000001', 'open_bale'], ['OPEN_B.JPG', 'TEST0000001', 'open_bale'],
+                            ['REB_A.JPG', 'TEST0000002', 'rebale'], ['REB_B.JPG', 'TEST0000002', 'rebale']]},
+    # ⑫ 未完成の枠 (担当者が組を消したあと) — 同じ日の別セットは同じ枠 · 別の日は入れない
+    'draft_same_day': {'id': 'K', 'item': 'OCC', 'draft': True, 'draftEmpty': True, 'workDates': ['2026-12-09', '2026-12-10'],
+                       'cts': [{'ct': 'TEST0000001', 'date': '2026-12-09', 'checked': 3}],
+                       'photos': [['OPEN_A.JPG', F1, 'open_bale'], ['OPEN_B.JPG', F1, 'open_bale'], ['OPEN_C.JPG', F4, 'open_bale'],
+                                  ['REB_A.JPG', F2, 'rebale'], ['REB_C.JPG', F5, 'rebale']]},
 }
 
 
@@ -185,6 +223,11 @@ def main(index_path):
     new = run_page(index_path, names)
     old = run_page(tmp, names) if old_src else {}
     check('v15.15 を git から取り出せる', bool(old_src), OLD_REV)
+    old16_src = subprocess.run(['git', '-C', str(repo), 'show', OLD16_REV + ':index.html'], capture_output=True).stdout
+    tmp16 = pathlib.Path(tempfile.mkdtemp()) / 'index_v15_16.html'
+    tmp16.write_bytes(old16_src)
+    old16 = run_page(tmp16, names) if old16_src else {}
+    check('v15.16 を git から取り出せる', bool(old16_src), OLD16_REV)
 
     # ① セット 2 つ · 番号なし
     a = new['two_sets']
@@ -253,6 +296,54 @@ def main(index_path):
     mixed = [x for x in g['draft'] if x['open'] and x['rebale'] and x['open'].split('/')[0] != x['rebale'].split('/')[0]]
     check('⑦ 未完成の枠: 違うセットの開梱 · 再梱包を同じ枠に入れない', not mixed and len(g['draft']) == 3, g['draft'])
     check('⑦ 組 (pairBales): 同じセットの 2 組だけ · 足りない 1', len(g['pairs']) == 2 and g['short'] == {'OCC': 1}, (g['pairs'], g['short']))
+
+    # ⑧ FUJI の形 (REQ 0005)
+    h = new['fuji_same_day']
+    check('⑧ FUJI 形: 組 3 (同じ日の別セットの再梱包と組む)', len(h['pairs']) == 3 and all(x['open'] and x['rebale'] for x in h['pairs']), h['pairs'])
+    check('⑧ FUJI 形: 足りない組 0 (組が足りません 0)', not h['short'], h['short'])
+    check('⑧ FUJI 形: 組の日付 = 2026-12-09', [x['date'] for x in h['pairs']] == ['2026-12-09'] * 3, [x['date'] for x in h['pairs']])
+    check('⑧ FUJI 形: 赤 0', not any(t.startswith('red:') for t in h['issues']), h['issues'])
+    check('⑧ FUJI 形: 同じ写真を 2 回使わない', len({x['rebale'] for x in h['pairs']}) == 3 and len({x['open'] for x in h['pairs']}) == 3, h['pairs'])
+    if old16:
+        check('⑧ (参考) v15.16 は同じ入力で 組 0 · 足りない 3 (直した症状の再現)',
+              not old16['fuji_same_day']['pairs'] and old16['fuji_same_day']['short'] == {'OCC': 3}, old16['fuji_same_day']['short'])
+
+    h2 = new['fuji_numbered']
+    check('⑧-2 番号の組: OPEN 1 = 同じセットの REB 1 · OPEN 2 = 同じ日の別セットの REB 2',
+          pr(h2) == [(F1 + '/OPEN 1.JPG', F1 + '/REB 1.JPG'), (F1 + '/OPEN 2.JPG', F2 + '/REB 2.JPG')] and not h2['short'], pr(h2))
+
+    # ⑨ 別の日のセット同士は組まない (① と同じ考え)
+    i9 = new['diff_day']
+    check('⑨ 別の日のセット同士: 組 0 · 足りない 2', not i9['pairs'] and i9['short'] == {'OCC': 2}, (i9['pairs'], i9['short']))
+
+    # ⑩ CT フォルダ同士は混ぜない
+    j10 = new['ct_cross']
+    check('⑩ 別の CT フォルダ同士: 組 0 · 足りない 2', not j10['pairs'] and j10['short'] == {'OCC': 2}, (j10['pairs'], j10['short']))
+    if old16:
+        check('⑩ 日付なしセット (③): 組 = v15.16 と同じ', pr(new['no_date_set']) == pr(old16['no_date_set']), pr(new['no_date_set']))
+
+    # ⑪ セット 1 つの IV: Word が v15.16 と同じ · 既存の場面の組も v15.16 と同じ
+    if old16:
+        for k in ('one_set_word', 'one_set_nodate_word'):
+            for kind in ('van', 'baling'):
+                pa, pb = docx_parts(new[k]['word'][kind]), docx_parts(old16[k]['word'][kind])
+                diff = [n for n in sorted(set(pa) | set(pb)) if pa.get(n) != pb.get(n)]
+                check(f'⑪ {k}: {kind} Word の中身 = v15.16 と 1 バイトも同じ', pa and not diff, diff[:3])
+        for k in ('two_sets', 'numbered', 'no_date_set', 'date_not_work', 'draft_two_sets'):
+            same = pr(new[k]) == pr(old16[k]) and [x['date'] for x in new[k]['pairs']] == [x['date'] for x in old16[k]['pairs']] \
+                and new[k]['short'] == old16[k]['short'] and new[k].get('draft') == old16[k].get('draft')
+            check(f'⑪ {k}: 組 · 日付 · 未完成の枠 = v15.16 と同じ (日が違うセット / CT フォルダ)', same, pr(new[k]))
+
+    # ⑫ 未完成の枠も 同じ作業日どうし
+    g12 = new['draft_same_day']
+    day = lambda v: v.split('/')[0][:8]
+    mixed = [x for x in g12['draft'] if x['open'] and x['rebale'] and day(x['open']) != day(x['rebale'])]
+    full = [x for x in g12['draft'] if x['open'] and x['rebale']]
+    check('⑫ 未完成の枠: 別の日を同じ枠に入れない', not mixed and len(g12['draft']) == 3, g12['draft'])
+    check('⑫ 未完成の枠: 同じ日の別セット (12-09 1420 + 2133 · 12-10 0905 + 1130) を同じ枠に 2 つ', len(full) == 2, g12['draft'])
+    if old16:
+        check('⑫ (参考) v15.16 は 同じ日でもセットが違うと枠に入れない (組 0)',
+              not [x for x in old16['draft_same_day']['draft'] if x['open'] and x['rebale']], old16['draft_same_day']['draft'])
 
     errs = [(k, v['errors']) for k, v in new.items() if v['errors']]
     check('ページのエラー 0', not errs, errs[:2])

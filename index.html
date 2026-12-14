@@ -236,7 +236,8 @@ body{min-height:100vh;font-size:13px;}
 </div><!-- /app -->
 
 <script>
-/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.16 (2026-12-11)
+/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.17 (2026-12-14)
+   v15.17: BALING の開梱 · 再梱包の組 = 同じ作業日の写真どうし (REQ 0005) — 同じ日にメールが何通かに分かれて届いても組む (v15.16 は同じセットの中だけで組み、FUJI で組が足りなかった) · 別の日 · CT フォルダは今まで通り混ぜない
    v15.16: BALING の日付 = 写真が入っていた作業日フォルダの日付 (REQ 0002 #1) — 開梱 · 再梱包の組は同じフォルダの中だけで組む ·
            組 · ヤード全景 · 検査員の日付はフォルダの日付 (作業日にあるとき) · 無ければ v15.1 の規則 (CHECK LIST 順) · レポートの組は日付順
    v15.15: 頭のコメントの表記だけ整理 (画面・動作の変更なし)
@@ -841,6 +842,8 @@ async function balingFind(cands,question){
   }
   return out;
 }
+/* v15.17 (REQ 0005): 組の単位 = 作業日 (セット名の先頭 8 桁 · C-01 はメール 1 通ごとにセットを作るので 同じ日に何セットもある) · 日付の無いセット (CT フォルダ · PC) はセット名のまま */
+function pairKey(p){return setYmd(p&&p.setName)||(p&&p.setName)||'';}
 /* 開梱 ↔ 再梱包 の組 (D3: 検査数ちょうど · D4: 同じ grade) · ファイル名の番号が同じものを先に組む (v14.1 の KANEKO 規則の一般化) */
 function pairBales(photos,needByItem){
   const items=Object.keys(needByItem);
@@ -851,11 +854,17 @@ function pairBales(photos,needByItem){
     const opens=photos.filter(p=>p.type==='open_bale'&&itemOf(p)===it).sort(byName);
     const rebs=photos.filter(p=>p.type==='rebale'&&itemOf(p)===it).sort(byName);
     const cand=[],uo=new Set(),ur=new Set();
-    opens.forEach(o=>{const n=numOf(o.name);if(n==null)return;const r=rebs.find(x=>!ur.has(x)&&x.setName===o.setName&&numOf(x.name)===n);if(r){cand.push({open:o,rebale:r,item:it,num:n});uo.add(o);ur.add(r);}});
-    /* v15.16 (REQ 0002 #1): 番号で組めなかった残りも 同じセット (作業日フォルダ) の中だけで 名前順に組む — 別の日の写真と組まない */
+    /* v15.17 (REQ 0005): 番号の組 = ① 同じセットで同じ番号 ② 無ければ 同じ作業日 (pairKey) で同じ番号 */
+    const byNum=(same)=>opens.forEach(o=>{if(uo.has(o))return;const n=numOf(o.name);if(n==null)return;const r=rebs.find(x=>!ur.has(x)&&same(x,o)&&numOf(x.name)===n);if(r){cand.push({open:o,rebale:r,item:it,num:n});uo.add(o);ur.add(r);}});
+    byNum((x,o)=>x.setName===o.setName);
+    byNum((x,o)=>pairKey(x)===pairKey(o));
+    cand.sort((a,b)=>opens.indexOf(a.open)-opens.indexOf(b.open));
+    /* v15.16 (REQ 0002 #1) · v15.17 (REQ 0005): 番号で組めなかった残りも 同じ作業日の中だけで組む (同じ日にメールが何通かに分かれても組む) — 別の日の写真と組まない
+       同じ日の中の順 = セット (届いた時刻) 順 → 名前順 */
     const ro=opens.filter(o=>!uo.has(o)),rr=rebs.filter(r=>!ur.has(r));
-    [...new Set(ro.map(o=>o.setName||''))].sort().forEach(sn=>{
-      const so=ro.filter(o=>(o.setName||'')===sn),sr=rr.filter(r=>(r.setName||'')===sn);
+    const bySet=(a,b)=>String(a.setName||'').localeCompare(String(b.setName||''))||byName(a,b);
+    [...new Set(ro.map(pairKey))].sort().forEach(k=>{
+      const so=ro.filter(o=>pairKey(o)===k).sort(bySet),sr=rr.filter(r=>pairKey(r)===k).sort(bySet);
       for(let i=0;i<Math.min(so.length,sr.length);i++)cand.push({open:so[i],rebale:sr[i],item:it,num:null});
     });
     const take=cand.slice(0,need);
@@ -1344,9 +1353,9 @@ function draftPairs(B){
     mine.forEach(x=>out.push(x));
     const left=t=>B.photos.filter(p=>p.type===t&&!used.has(p)&&(one||p.item===it)).sort(byName);
     const opens=left('open_bale'),rebs=left('rebale');
-    /* v15.16 (REQ 0002 #1): 開梱と再梱包は 同じセット (作業日フォルダ) のものだけを同じ枠に入れる · 合う相手が無ければ片方は空欄 */
-    const take=o=>{const i=rebs.findIndex(r=>(r.setName||'')===(o.setName||''));return i<0?null:rebs.splice(i,1)[0];};
-    for(let k=mine.length;k<need[it];k++){const o=opens.find(o=>rebs.some(r=>(r.setName||'')===(o.setName||'')))||opens[0]||null;if(o)opens.splice(opens.indexOf(o),1);const x={open:o,rebale:o?take(o):(rebs.shift()||null),item:it};if(x.open)used.add(x.open);if(x.rebale)used.add(x.rebale);out.push(x);}
+    /* v15.16 (REQ 0002 #1) · v15.17 (REQ 0005): 開梱と再梱包は 同じ作業日 (pairKey) のものだけを同じ枠に入れる · 合う相手が無ければ片方は空欄 */
+    const take=o=>{const i=rebs.findIndex(r=>pairKey(r)===pairKey(o));return i<0?null:rebs.splice(i,1)[0];};
+    for(let k=mine.length;k<need[it];k++){const o=opens.find(o=>rebs.some(r=>pairKey(r)===pairKey(o)))||opens[0]||null;if(o)opens.splice(opens.indexOf(o),1);const x={open:o,rebale:o?take(o):(rebs.shift()||null),item:it};if(x.open)used.add(x.open);if(x.rebale)used.add(x.rebale);out.push(x);}
   }
   const tmp={pairs:out,seqByItem:B.seqByItem,dates:B.dates};assignPairDates(tmp);
   return out;
@@ -1537,8 +1546,8 @@ window.addEventListener('message',function(e){
 LEENAI.init({
   sys:'C-02',
   name:'COTECNAレポートツール',
-  version:'15.16',
-  date:'2026-12-11',
+  version:'15.17',
+  date:'2026-12-14',
   desc:'COMPASS・COTECNA 検査書類・SharePoint の写真から COTECNA 検査レポート (VAN・BALING) を作成します',
   onReady:startTool,
 });

@@ -739,7 +739,16 @@ let _samples = null;
 async function sampleStatus(part) {
   if (!part.items) return { names: [], ok: null };              // 一覧 (品目を読まない) では見本は判定しない
   if (_samples === null) _samples = ((await spChildren(S.M.settings.photo_sample_sp_path || '')) || []).filter(f => f.file).map(f => f.name);
-  const names = part.items.map(it => (S.M.item.find(r => N(r.item_code) === N(it)) || {}).photo_sample || '');
+  // 作業場所ごとの指定 (kso_poi photo_sample_by_item「品目=ファイル名;…」例 大本の SOP = 大本紙料SOP) → 無ければ品目ごと (kso_item photo_sample)
+  const byPoi = {};
+  for (const x of String((findPoi(part) || {}).photo_sample_by_item || '').split(';')) {
+    const i = x.indexOf('=');
+    if (i > 0 && x.slice(i + 1).trim()) byPoi[N(x.slice(0, i))] = x.slice(i + 1).trim();
+  }
+  const names = part.items.map(it => {
+    const row = S.M.item.find(r => N(r.item_code) === N(it)) || {};
+    return byPoi[N(it)] || byPoi[N(row.short_name)] || row.photo_sample || '';
+  });
   return { names, ok: names.length > 0 && names.every(n => n && _samples.includes(n)) };
 }
 async function folderStatus(path, missing, part, iv = S.d.iv) {
@@ -1210,8 +1219,8 @@ function parentLeenai() {
 const KSO_INIT = {
   sys: 'C-02',
   name: 'KSO申請',
-  version: '0.2.7',
-  date: '2026-12-08',
+  version: '0.2.8',
+  date: '2026-12-14',
   desc: '申請が必要な IV を COMPASS から自動で並べ、書類 (IV・PL・ESL) の作成と KSO 申請 (各自のパソコンの申請アプリ) を行います',
   onReady: startTool,
 };

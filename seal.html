@@ -62,6 +62,9 @@
   .chip a { color: var(--danger); text-decoration: none; margin-left: 4px; }
   textarea.z-in { width: 100%; min-height: 54px; background: var(--read); color: var(--text); border: 1px solid var(--text3); border-radius: 6px; padding: 6px 8px; font-family: Consolas, monospace; font-size: 13px; box-sizing: border-box; }
   #z-issues summary { cursor: pointer; }
+  .z-two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 900px) { .z-two { grid-template-columns: 1fr; } }
+  .z-h3 { font-size: 13px; margin: 0 0 6px; }
   #z-log { max-height: 180px; overflow: auto; font-size: 12px; font-family: Consolas, monospace; }
   #z-log .ok { font-weight: 400; }
 </style>
@@ -136,11 +139,25 @@
   </div>
 
   <div class="k-card">
-    <h2>⑤ 在庫から外す <span class="sub" style="font-weight:400">— 不良・返送・見当たらないシール</span></h2>
-    <textarea class="z-in" id="z-void-in" placeholder="番号を入れてください (範囲も可・複数はスペース・改行・カンマで区切る) 例: JP-9054101 JP-9054102"></textarea>
-    <div class="k-row" style="margin-top:6px"><input id="z-void-note" placeholder="メモ (任意) 例: 12/10 返送" style="width:260px">
-      <button class="k-btn" onclick="addVoids()">在庫から外す</button></div>
-    <div style="margin-top:8px"><span class="sub">登録済み: </span><span id="z-voids"></span></div>
+    <h2>⑤ 特別な増減 <span class="sub" style="font-weight:400">— 他社との誤使用・譲受、不良・返送・紛失など</span></h2>
+    <div class="z-two">
+      <div>
+        <h3 class="z-h3">➖ 在庫から外す</h3>
+        <textarea class="z-in" id="z-void-in" placeholder="外す番号 (範囲も可) 例: JP-9052411〜414"></textarea>
+        <div class="k-row" style="margin-top:6px"><input id="z-void-note" placeholder="理由 (必須) 例: 三邦物産誤使用・不良・返送・紛失" style="width:300px">
+          <button class="k-btn" onclick="addVoids()">在庫から外す</button></div>
+        <div style="margin-top:8px"><span class="sub">外したシール: </span><span id="z-voids"></span></div>
+      </div>
+      <div>
+        <h3 class="z-h3">➕ 在庫に足す</h3>
+        <textarea class="z-in" id="z-ex-in" placeholder="足す番号 (範囲も可・台帳に無い番号も可) 例: JP-9053887〜890"></textarea>
+        <div class="k-row" style="margin-top:6px"><select id="z-ex-site" style="padding:6px 8px"></select>
+          <input id="z-ex-note" placeholder="理由 (必須) 例: 三邦物産より譲受" style="width:220px">
+          <button class="k-btn" onclick="addExtras()">在庫に足す</button></div>
+        <div style="margin-top:8px"><span class="sub">足したシール: </span><span id="z-extras"></span></div>
+      </div>
+    </div>
+    <div class="k-note" style="margin-top:8px">外した理由は「COTECNA 報告 Excel」の Inspection DT 欄に書かれます (リニアシール管理表と同じ書き方)。COTECNA から届いた台帳の Inspection DT 欄に文字 (例 三邦物産誤使用) があるシールも、使えないシールとして数えます。</div>
   </div>
 
   <div class="k-card">
@@ -403,7 +420,8 @@ function parseWorkbook(buf, fileName) {
       const batch = { name: isDoneSheet(sn) ? batchKey(sn) || sn : sn, closed: isDoneSheet(sn), date: isoOf(rows[1] && rows[1][5]), from: zen(rows[1] && rows[1][1]), notes: rows.slice(3, 7).map(r => zen(r[1])), rows: [] };
       for (const r of rows.slice(9)) {
         if (!zen(r[1])) continue;
-        batch.rows.push({ seal: zen(r[1]), date: isoOf(r[2]), vop: zen(r[3]), ct: zen(r[4]).toUpperCase(), place: zen(r[5]) });
+        const date = isoOf(r[2]);                            // C 欄が日付でなく文字 (例 三邦物産誤使用) = 使えなくなった理由
+        batch.rows.push({ seal: zen(r[1]), date, note: date ? '' : zen(r[2]), vop: zen(r[3]), ct: zen(r[4]).toUpperCase(), place: zen(r[5]) });
       }
       out.ledger.push(batch);
     } else if (head.includes('COTECNA SEAL') && head.some(x => /CT番号/.test(x))) {   // C-02 SEAL 記録
@@ -438,7 +456,7 @@ function applyImport(db, x) {
     for (const [c, r] of rows) {
       const old = db.seals[c.no];
       if (!old) n.newSeals++;
-      const led = (r.ct || r.vop || r.date) ? { date: r.date, vop: r.vop, ct: r.ct } : null;
+      const led = (r.ct || r.vop || r.date || r.note) ? Object.assign({ date: r.date, vop: r.vop, ct: r.ct }, r.note ? { note: r.note } : {}) : null;
       // 届いたばかりの台帳 (使用欄が空) で、前に取り込んだ使用・場所を消さない
       db.seals[c.no] = { batch: b.name, site: r.place || (old && old.site) || '', led: led || (old && old.led) || null };
       n.seals++;
@@ -600,6 +618,8 @@ function render() {
   renderSchedule();                                        // 在庫の列を最新に
   const sh = (Z.db.shipments || []).slice(0, 10);
   $('z-ship').innerHTML = sh.length ? sh.map(x => `<div>${h(String(x.at).slice(0, 10))} ${h(x.site)} ${x.seals.length} 本 <span class="sub mono">${h(ranges(x.seals).join('、'))}</span>${x.letter ? ' 📄' : ''}</div>`).join('') : '<span class="sub">まだありません</span>';
+  const ex = Object.entries(Z.db.extras || {});
+  $('z-extras').innerHTML = ex.length ? ex.map(([no, x]) => { const s2 = siteByKey(x.site_key); return `<span class="chip">${h(no)} <span class="sub">${h(s2 ? name(s2) : '')} ・ ${h(x.note)}</span> <a href="#" title="取り消す" data-no="${h(no)}" onclick="unextra(this.dataset.no);return false">✕</a></span>`; }).join(' ') : '<span class="sub">なし</span>';
   const v = Object.entries(Z.db.voids || {});
   $('z-voids').innerHTML = v.length ? v.map(([no, x]) => `<span class="chip">${h(no)}${x.note ? ` <span class="sub">${h(x.note)}</span>` : ''} <a href="#" title="取り消す" data-no="${h(no)}" onclick="unvoid(this.dataset.no);return false">✕</a></span>`).join(' ') : '<span class="sub">なし</span>';
   const bs = Object.values(Z.db.batches).sort((a, b) => a.name.localeCompare(b.name));
@@ -663,8 +683,9 @@ function setupDrop() {
 }
 
 /* ── 番号の入力: 1 本ずつ・範囲 (JP-9054801-9054820 / JP-9054801〜820 / JP-9054801~JP-9054820) ── */
-function expandSeals(text) {
+function expandSeals(text, any = false) {                  // any = 台帳に無い番号も受け付ける (特別に増えたシール)
   const known = new Set(Object.keys(Z.db.seals)), ok = [], ng = [];
+  if (any) known.has = () => true;
   const t = zen(text).toUpperCase().replace(/[〜～~]/g, '~').replace(/\s*~\s*/g, '~');
   for (const tok of t.split(/[\s,、;]+/).filter(Boolean)) {
     const m = /^JP-?(\d{7})(?:[-~](?:JP-?)?(\d{1,7}))$/.exec(tok);
@@ -681,7 +702,8 @@ function expandSeals(text) {
 /* ── シールを送る: 場所を選ぶ → 本社の在庫から番号を選ぶ → 送付状 (Word) を作り、その場所の在庫に登録 ── */
 const siteByKey = k => Z.M.site.find(s => s.site_key === k);
 function fillSites() {
-  $('z-as-site').innerHTML = '<option value="">場所を選ぶ</option>' + Z.M.site.map(s => `<option value="${h(s.site_key)}">${h(name(s))}</option>`).join('');
+  const opts = '<option value="">場所を選ぶ</option>' + Z.M.site.map(s => `<option value="${h(s.site_key)}">${h(name(s))}</option>`).join('');
+  $('z-as-site').innerHTML = opts; $('z-ex-site').innerHTML = opts;
   $('z-as-sender').value = Z.M.settings.seal_sender_name || '';
 }
 /* 送る本数の目安: 判定の目安を満たし、さらに 1 か月ほど持つ量 (10 本単位) */
@@ -802,16 +824,57 @@ async function addVoids() {
   if (ng.length) { LX.toast(`台帳に無い番号: ${ng.join(', ')}`, 'warn'); }
   if (!ok.length) return;
   const note = $('z-void-note').value.trim();
+  if (!note) { LX.toast('外す理由を入れてください (例: 三邦物産誤使用・不良・返送・紛失)', 'warn'); $('z-void-note').focus(); return; }
   try {
     await mutateDb(db => { for (const no of ok) db.voids[no] = { note, at: new Date().toISOString(), by: LX.user.email || '' }; });
-    log(`🚫 不良・返送: ${ok.join('、')}${note ? ` (${note})` : ''}`);
+    log(`➖ 在庫から外す: ${ranges(ok).join('、')} (${note})`);
     $('z-void-in').value = ''; $('z-void-note').value = '';
     calc(); render();
   } catch (e) { LX.toast(e.message, 'error'); }
 }
+/* 特別に増えたシール (例 他社から譲り受けた): 台帳に無い番号も登録し、その場所の在庫に入れる */
+async function addExtras() {
+  const k = $('z-ex-site').value, site = siteByKey(k);
+  const { ok, ng } = expandSeals($('z-ex-in').value, true);
+  const note = $('z-ex-note').value.trim();
+  if (ng.length) { LX.toast(`番号の形が違います: ${ng.join(', ')}`, 'warn'); return; }
+  if (!ok.length) { LX.toast('番号を入れてください', 'warn'); return; }
+  if (!site) { LX.toast('場所を選んでください', 'warn'); return; }
+  if (!note) { LX.toast('足す理由を入れてください (例: 三邦物産より譲受)', 'warn'); $('z-ex-note').focus(); return; }
+  const used = ok.filter(no => Z.calc.rec[no] || (Z.db.seals[no] && Z.db.seals[no].led));
+  if (used.length && !confirm(`使用済みの番号があります: ${used.join(', ')}\nこのまま登録しますか?`)) return;
+  const label = String(site.aliases || '').split(';')[0] || site.company, at = new Date().toISOString(), by = LX.user.email || '';
+  try {
+    await mutateDb(db => {
+      db.extras = db.extras || {};
+      for (const no of ok) {
+        const isNew = !db.seals[no];
+        if (isNew) db.seals[no] = { batch: '_EXTRA', site: '', led: null };
+        db.extras[no] = { note, site_key: k, at, by, added: isNew || (db.extras[no] && db.extras[no].added) || false };
+        db.assign[no] = { site: label, at, by, src: 'extra' };
+        delete db.voids[no];
+      }
+    });
+    log(`➕ ${name(site)} の在庫に足す: ${ranges(ok).join('、')} (${note})`, 'ok');
+    $('z-ex-in').value = ''; $('z-ex-note').value = '';
+    calc(); render();
+  } catch (e) { LX.toast(e.message, 'error'); }
+}
+async function unextra(no) {
+  if (!confirm(`${no} を在庫に足したのを取り消しますか?`)) return;
+  try {
+    await mutateDb(db => {
+      const x = (db.extras || {})[no];
+      if (x && x.added && db.seals[no] && db.seals[no].batch === '_EXTRA') delete db.seals[no];
+      if (db.assign[no] && db.assign[no].src === 'extra') delete db.assign[no];
+      if (db.extras) delete db.extras[no];
+    });
+    log(`↩ 足したのを取り消し: ${no}`); calc(); render();
+  } catch (e) { LX.toast(e.message, 'error'); }
+}
 async function unvoid(no) {
-  if (!confirm(`${no} の不良・返送を取り消しますか?`)) return;
-  try { await mutateDb(db => { delete db.voids[no]; }); log(`↩ 不良・返送を取り消し: ${no}`); calc(); render(); }
+  if (!confirm(`${no} を在庫から外したのを取り消しますか?`)) return;
+  try { await mutateDb(db => { delete db.voids[no]; }); log(`↩ 外したのを取り消し: ${no}`); calc(); render(); }
   catch (e) { LX.toast(e.message, 'error'); }
 }
 
@@ -829,7 +892,9 @@ function batchAoa(b) {
     const u = led || (r ? { date: r.date, vop: r.vo && r.p ? `${r.vo}-${r.p}` : r.vo, ct: r.ct } : null);
     const vd = db.voids[no];
     const place = x.site || (r && r.place) || (db.assign[no] && db.assign[no].site) || '';
-    aoa.push(['', no, u && u.date ? new Date(u.date + 'T00:00:00') : '', u ? u.vop : (vd ? '不良・返送' + (vd.note ? ` (${vd.note})` : '') : ''), u ? u.ct : '', place]);
+    // 使えなくなったシールは C 欄に理由 (例 三邦物産誤使用)。リニアシール管理表の書き方と同じ
+    const cText = u && u.note ? u.note : (!u && vd ? (vd.note || '不良・返送') : '');
+    aoa.push(['', no, cText || (u && u.date ? new Date(u.date + 'T00:00:00') : ''), u && !u.note ? u.vop : '', u && !u.note ? u.ct : '', place]);
   }
   return { aoa, n };
 }
@@ -976,7 +1041,7 @@ function parentLeenai() {
 const SEAL_INIT = {
   sys: 'C-02',
   name: 'シール在庫',
-  version: '0.4.1',
+  version: '0.5.0',
   date: '2026-12-15',
   desc: 'COTECNA シールの場所ごとの在庫と COMPASS の自主検査の予定を比べ、足りない場所を知らせます',
   onReady: startTool,

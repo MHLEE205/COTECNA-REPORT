@@ -1,23 +1,24 @@
 # -*- coding: utf-8 -*-
-"""C-02 VAN の Word 分け (10 台ずつ) の試験 — v15.19 (REQ 0002 #2 · D-30 A)
+"""C-02 VAN の Word 分けの試験 — v15.20 (REQ 0006 · 형님 D-34 A · v15.19 の D-30 A を置き換え)
 ✦ Powered by LEENAI Automation System
 
-要望: VAN の検査台数が 20 台を超えるときは 順番に 10 台ずつ ファイルを分けて作る。
-決め (D-30 A): 20 台以下 = 今まで通り {名前}_VAN.docx 1 つ · 21 台以上 = 10 台ずつ {名前}_VAN 1.docx · {名前}_VAN 2.docx …
-  (25 台 → 10 · 10 · 5 / 32 台 → 10 · 10 · 10 · 2)
+要望: 15 台以下 = 1 ファイル · 16 ~ 25 台 = 2 ファイル (1 番目 10 台 · 2 番目 残り) · 26 ~ 30 台 = 3 ファイル (1 ~ 2 番目 10 台 · 3 番目 残り)。
+決め (D-34 A): 残りが 15 台を超える間 前から 10 台ずつ分け、残り (1 ~ 15 台) を最後のファイルに。31 台以上も同じ。
+  15 → 15 · 16 → 10 · 6 · 21 → 10 · 11 · 25 → 10 · 15 · 26 → 10 · 10 · 6 · 30 → 10 · 10 · 10 · 31 → 10 · 10 · 11 · 36 → 10 · 10 · 10 · 6
+  ファイル名: 1 つ = {名前}_VAN.docx · 複数 = {名前}_VAN 1.docx · {名前}_VAN 2.docx … (v15.19 と同じ形)
 
 本物の LEENAI_COMMON (Pages の leenai-common.js / .css) を読み込んだ状態で index.html を開き、架空の 1 件
 (TEST 番号 · example.test の値だけ · ログイン · Graph · AI · 保存は通さない) で buildReports を実際に動かし、
 画面のダウンロード (blob) から Word を取り出して確かめる。
-  ① 20 台 = 1 ファイル {名前}_VAN.docx · v15.18 (git b62ba35) と 1 バイトも違わない
-  ② 21 台 = 10 · 10 · 1
-  ③ 25 台 = 10 · 10 · 5 · ファイル名 _VAN 1 ~ _VAN 3 · 32 台 = 10 · 10 · 10 · 2
+  ⓪ vanChunks の表: 0 ~ 40 台 = 上の決めどおり · 0 ~ 15 台 = v15.19 の vanChunks と同じ答え
+  ① 15 台 · 1 台 = 1 ファイル {名前}_VAN.docx · v15.19 (git cd067b7) と 1 バイトも違わない
+  ②③ 16 · 21 · 25 · 26 · 30 · 31 · 36 台 = 上の台数 · ファイル名 _VAN 1 ~ _VAN n
   ④ 各ファイルの CT の順番 = 元の順番の続き (抜け · 重なり 0)
   ⑤ 各ファイルが Word として開ける形 (zip · document.xml · 画像の数 = その CT の写真の数 · rId 参照が揃う · 最後の CT の後に改ページ無し)
-  ⑥ BALING の Word = v15.18 と 1 バイトも違わない (20 台 · 25 台) · 画面に 「VAN: 25台 → 3ファイルに分けました」 (20 台では出ない)
+  ⑥ BALING の Word = v15.19 と 1 バイトも違わない (15 台 · 25 台) · 画面に 「VAN: 25台 → 2ファイルに分けました」 (15 台では出ない)
 
 使い方:  python tests/test_van_split.py [index.html のパス]
-必要: Python Playwright と Chromium · git (v15.18 を取り出す) · ネット (共通ファイルを読むだけ)
+必要: Python Playwright と Chromium · git (v15.19 を取り出す) · ネット (共通ファイルを読むだけ)
 共通ファイルを手元の写しで試すとき: 環境変数 LEENAI_COMMON_DIR=フォルダ
 """
 import io
@@ -33,7 +34,7 @@ from playwright.sync_api import sync_playwright
 HERE = pathlib.Path(__file__).resolve().parent
 INDEX = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else HERE.parent / 'index.html'
 COMMON_DIR = os.environ.get('LEENAI_COMMON_DIR')
-OLD_REV = 'b62ba35'   # v15.18
+OLD_REV = 'cd067b7'   # v15.19
 KEY = 'EXAMPLE-IV-901::1'
 
 # 架空の 1 件を n 台で作り、buildReports を動かして ダウンロードの中身を返す
@@ -130,6 +131,23 @@ def van_info(arr):
             'min_rid': min((int(e[3:]) for e in embeds), default=0)}
 
 
+def want_sizes(n):
+    """D-34 A の決め (試験側で別に書く): 残りが 15 を超える間 10 ずつ · 残りを最後に"""
+    if n <= 15:
+        return [n]
+    out = []
+    while n > 15:
+        out.append(10)
+        n -= 10
+    return out + [n]
+
+
+TABLE = {15: [15], 16: [10, 6], 21: [10, 11], 25: [10, 15], 26: [10, 10, 6], 30: [10, 10, 10],
+         31: [10, 10, 11], 36: [10, 10, 10, 6], 1: [1], 0: [0]}
+
+CHUNKS = """(ns)=>ns.map(n=>vanChunks(Array.from({length:n},(_,i)=>i+1)))"""
+
+
 def main(index_path):
     results = []
 
@@ -139,35 +157,58 @@ def main(index_path):
 
     repo = HERE.parent
     old_src = subprocess.run(['git', '-C', str(repo), 'show', OLD_REV + ':index.html'], capture_output=True).stdout
-    check('v15.18 を git から取り出せる', bool(old_src), OLD_REV)
-    tmp = pathlib.Path(tempfile.mkdtemp()) / 'index_v15_18.html'
+    check('v15.19 を git から取り出せる', bool(old_src), OLD_REV)
+    tmp = pathlib.Path(tempfile.mkdtemp()) / 'index_v15_19.html'
     tmp.write_bytes(old_src)
 
     def ct(i):
         return 'TEST' + str(i).zfill(7)
+
+    check('⓪ 試験側の決め = 指示の表 (15 · 16 · 21 · 25 · 26 · 30 · 31 · 36 · 1 · 0)',
+          all(want_sizes(n) == v for n, v in TABLE.items()), {n: want_sizes(n) for n in TABLE})
 
     with sync_playwright() as p:
         br = p.chromium.launch(headless=True)
         errs = []
         name = 'X.00.01-1'   # voNo + '-' + partial
 
-        # ① 20 台 = 1 ファイル · v15.18 とバイトまで同じ
-        new20 = run(br, index_path, 20, errs)
-        old20 = run(br, tmp, 20, errs)
-        fn = {f['name']: f for f in new20['files']}
-        fo = {f['name']: f for f in old20['files']}
-        check('① 20 台: ファイル名 = 今まで通り (VAN 1 つ + BALING)', sorted(fn) == sorted([name + '_VAN.docx', name + '_BALING.docx']), sorted(fn))
-        check('① 20 台: VAN Word = v15.18 と 1 バイトも違わない',
-              name + '_VAN.docx' in fn and fn[name + '_VAN.docx']['bytes'] == fo.get(name + '_VAN.docx', {}).get('bytes'),
-              (len(fn.get(name + '_VAN.docx', {}).get('bytes', [])), len(fo.get(name + '_VAN.docx', {}).get('bytes', []))))
-        check('⑥ 20 台: BALING Word = v15.18 と 1 バイトも違わない',
-              fn.get(name + '_BALING.docx', {}).get('bytes') == fo.get(name + '_BALING.docx', {}).get('bytes') and name + '_BALING.docx' in fn)
-        check('① 20 台: 分けた知らせは出ない', not new20['info'], new20['info'])
-        i20 = van_info(fn[name + '_VAN.docx']['bytes'])
-        check('① 20 台: CT 20 本 · 順番どおり', i20['cts'] == [ct(i) for i in range(1, 21)])
+        # ⓪ vanChunks の表 (0 ~ 40 台)
+        pg = open_page(br, index_path, errs)
+        ns = list(range(0, 41))
+        got = pg.evaluate(CHUNKS, ns)
+        pg.close()
+        pg = open_page(br, tmp, errs)
+        old = pg.evaluate(CHUNKS, ns)
+        pg.close()
+        sizes_got = {n: [len(c) for c in g] for n, g in zip(ns, got)}
+        check('⓪ vanChunks 0 ~ 40 台 = 決めどおりの台数', all(sizes_got[n] == want_sizes(n) for n in ns),
+              {n: sizes_got[n] for n in ns if sizes_got[n] != want_sizes(n)})
+        check('⓪ vanChunks 0 ~ 40 台 = 番号の抜け · 重なり 0 · 順番どおり',
+              all([x for c in g for x in c] == list(range(1, n + 1)) for n, g in zip(ns, got)))
+        check('⓪ vanChunks 表 8 経路 + 1 台 + 0 台', all(sizes_got[n] == v for n, v in TABLE.items()),
+              {n: sizes_got[n] for n in TABLE})
+        check('⓪ vanChunks 0 ~ 15 台 = v15.19 と同じ答え (1 組)', got[:16] == old[:16])
+        check('⓪ vanChunks 最後の組 = 1 ~ 15 台 · 最後以外 = 10 台 (16 ~ 40 台)',
+              all(1 <= len(g[-1]) <= 15 and all(len(c) == 10 for c in g[:-1]) for g in got[16:]))
 
-        cases = {21: [10, 10, 1], 25: [10, 10, 5], 32: [10, 10, 10, 2]}
-        for n, sizes in cases.items():
+        # ① 15 台 · 1 台 = 1 ファイル · v15.19 とバイトまで同じ
+        for n in (15, 1):
+            nw = run(br, index_path, n, errs)
+            od = run(br, tmp, n, errs)
+            fn = {f['name']: f for f in nw['files']}
+            fo = {f['name']: f for f in od['files']}
+            check(f'① {n} 台: ファイル名 = 今まで通り (VAN 1 つ + BALING)', sorted(fn) == sorted([name + '_VAN.docx', name + '_BALING.docx']), sorted(fn))
+            check(f'① {n} 台: VAN Word = v15.19 と 1 バイトも違わない',
+                  name + '_VAN.docx' in fn and fn[name + '_VAN.docx']['bytes'] == fo.get(name + '_VAN.docx', {}).get('bytes'),
+                  (len(fn.get(name + '_VAN.docx', {}).get('bytes', [])), len(fo.get(name + '_VAN.docx', {}).get('bytes', []))))
+            check(f'⑥ {n} 台: BALING Word = v15.19 と 1 バイトも違わない',
+                  name + '_BALING.docx' in fn and fn[name + '_BALING.docx']['bytes'] == fo.get(name + '_BALING.docx', {}).get('bytes'))
+            check(f'① {n} 台: 分けた知らせは出ない', not nw['info'], nw['info'])
+            iv = van_info(fn[name + '_VAN.docx']['bytes'])
+            check(f'① {n} 台: CT {n} 本 · 順番どおり', iv['cts'] == [ct(i) for i in range(1, n + 1)])
+
+        for n in (16, 21, 25, 26, 30, 31, 36):
+            sizes = TABLE[n]
             r = run(br, index_path, n, errs)
             vans = [f for f in r['files'] if '_VAN' in f['name']]
             want = [f'{name}_VAN {i + 1}.docx' for i in range(len(sizes))]
@@ -197,8 +238,9 @@ def main(index_path):
                 o = run(br, tmp, 25, errs)
                 ob = {f['name']: f for f in o['files']}.get(name + '_BALING.docx', {}).get('bytes')
                 nb = {f['name']: f for f in r['files']}.get(name + '_BALING.docx', {}).get('bytes')
-                check('⑥ 25 台: BALING Word = v15.18 と 1 バイトも違わない', nb and nb == ob)
-                check('⑥ 25 台: v15.18 は VAN 1 つだった (比べの前提)', [f['name'] for f in o['files'] if '_VAN' in f['name']] == [name + '_VAN.docx'])
+                check('⑥ 25 台: BALING Word = v15.19 と 1 バイトも違わない', nb and nb == ob)
+                check('⑥ 25 台: v15.19 は 10 · 10 · 5 だった (比べの前提 · 決めが変わったこと)',
+                      [f['name'] for f in o['files'] if '_VAN' in f['name']] == [f'{name}_VAN {i}.docx' for i in (1, 2, 3)])
 
         check('ページのエラー 0', not errs, errs[:3])
         br.close()

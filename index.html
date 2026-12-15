@@ -240,7 +240,8 @@ body{min-height:100vh;font-size:13px;}
 </div><!-- /app -->
 
 <script>
-/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.19 (2026-12-14)
+/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.20 (2026-12-15)
+   v15.20: VAN の Word の分け方を変更 (REQ 0006 · 형님 D-34 A · D-30 A を置き換え) — 15 台以下 = {名前}_VAN.docx 1 つ · 16 台以上 = 残りが 15 台を超える間 前から 10 台ずつ分け、残り (1 ~ 15 台) を最後のファイルに (16 台 → 10 · 6 / 25 台 → 10 · 15 / 26 台 → 10 · 10 · 6) · ファイル名 · 中身 · BALING · 写真 · 日付は変更なし
    v15.19: VAN の検査台数が 20 台を超えると 順番に 10 台ずつ Word を分ける (REQ 0002 #2 · 형님 D-30 A) — {名前}_VAN 1.docx · {名前}_VAN 2.docx … · 20 台以下は今まで通り {名前}_VAN.docx 1 つ (中身も同じ) · BALING · 写真 · 日付は変更なし
    v15.18: 写真選びの一覧で、この件の PHOTO REPORT (VAN の枠 · BALING) に使っている写真を半透明の灰色 + 「使用済」 で表示 (REQ 0003 ① · REQ 0004) — 灰色でも選べる · 自動配置 · 組 · 日付 · Word は変更なし
    v15.17: BALING の開梱 · 再梱包の組 = 同じ作業日の写真どうし (REQ 0005) — 同じ日にメールが何通かに分かれて届いても組む (v15.16 は同じセットの中だけで組み、FUJI で組が足りなかった) · 別の日 · CT フォルダは今まで通り混ぜない
@@ -1448,7 +1449,7 @@ async function buildReports(job){
     }
     const out=[];
     const name=(S.voNo||(r.ivNo+'_'+r.partial)).replace(/[^A-Za-z0-9._-]/g,'_');
-    /* v15.19: 20 台を超えると 順番に 10 台ずつ別の Word (REQ 0002 #2 · D-30 A) · 20 台以下 = 今まで通り 1 つ */
+    /* v15.20: 15 台以下 = 1 つ · 16 台以上 = 前から 10 台ずつ · 残り 1 ~ 15 台を最後に (REQ 0006 · D-34 A) */
     const vanNos=S.containers.map(c=>c.no).filter(n=>S.classifiedVan[n]);
     const vch=vanChunks(vanNos);
     if(vch.length===1)out.push({buf:buildVanDocx(vch[0]),name:name+'_VAN.docx',label:'VAN'});
@@ -1571,8 +1572,8 @@ window.addEventListener('message',function(e){
 LEENAI.init({
   sys:'C-02',
   name:'COTECNAレポートツール',
-  version:'15.19',
-  date:'2026-12-14',
+  version:'15.20',
+  date:'2026-12-15',
   desc:'COMPASS・COTECNA 検査書類・SharePoint の写真から COTECNA 検査レポート (VAN・BALING) を作成します',
   onReady:startTool,
 });
@@ -1585,9 +1586,10 @@ function cellXml(text,b64,rid,pid){const img=b64&&rid?`<w:p><w:r><w:rPr/>${imgXm
 const SECT_PR=`<w:sectPr><w:headerReference w:type="default" r:id="rId3"/><w:footerReference w:type="default" r:id="rId4"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="567" w:right="720" w:bottom="340" w:left="720" w:header="360" w:footer="280"/></w:sectPr>`;
 const TBL_BRD=`<w:tblBorders><w:top w:val="single" w:sz="4" w:color="000000"/><w:left w:val="single" w:sz="4" w:color="000000"/><w:bottom w:val="single" w:sz="4" w:color="000000"/><w:right w:val="single" w:sz="4" w:color="000000"/><w:insideH w:val="single" w:sz="4" w:color="000000"/><w:insideV w:val="single" w:sz="4" w:color="000000"/></w:tblBorders>`;
 function buildVanDocx(list){const ir={};let rc=10,pc=100,xml='';const nos=list||S.containers.map(c=>c.no).filter(n=>S.classifiedVan[n]);for(let i=0;i<nos.length;i++){const no=nos[i],cont=S.containers.find(c=>c.no===no),cl=S.classifiedVan[no]||{},last=i===nos.length-1;const hdr=`<w:tr><w:tc><w:tcPr><w:tcW w:w="5316" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="26"/><w:b/></w:rPr><w:t>CONTAINER NO: ${xmlEsc(cont?.container||'')}</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="5316" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="26"/><w:b/></w:rPr><w:t>CONTAINER SEAL NO: ${xmlEsc(cont?.seal||'')}</w:t></w:r></w:p></w:tc></w:tr>`;let rows=hdr;for(const[s1,s2]of[['empty','half'],['full','right_door'],['inspector','cotecna_seal']]){const b1=cl[s1],b2=cl[s2],r1=b1?`rId${rc++}`:null,r2=b2?`rId${rc++}`:null;if(b1&&r1)ir[r1]={name:`van_${no}_${s1}.jpg`,b64:b1};if(b2&&r2)ir[r2]={name:`van_${no}_${s2}.jpg`,b64:b2};rows+=`<w:tr>${cellXml(SLOT_CAPTIONS[s1],b1,r1,pc++)}${cellXml(SLOT_CAPTIONS[s2],b2,r2,pc++)}</w:tr>`;}xml+=`<w:tbl><w:tblPr><w:tblW w:w="10632" w:type="dxa"/>${TBL_BRD}</w:tblPr>${rows}</w:tbl>`;if(!last)xml+=`<w:p><w:pPr><w:pageBreakBefore/></w:pPr></w:p>`;}return buildDocxZip(xml,ir,'van');}
-/* v15.19: VAN の CT 番号を 20 台以下なら 1 組 · 21 台以上なら 順番に 10 台ずつに分ける (D-30 A · 25 台 → 10 · 10 · 5) */
-const VAN_SPLIT_OVER=20,VAN_SPLIT_SIZE=10;
-function vanChunks(nos){if(nos.length<=VAN_SPLIT_OVER)return [nos];const r=[];for(let i=0;i<nos.length;i+=VAN_SPLIT_SIZE)r.push(nos.slice(i,i+VAN_SPLIT_SIZE));return r;}
+/* v15.20: VAN の CT 番号の分け方 (REQ 0006 · D-34 A) — 残りが 15 台を超える間 前から 10 台を 1 組にし、残り (1 ~ 15 台) を最後の組に
+   (15 → 15 / 16 → 10 · 6 / 25 → 10 · 15 / 26 → 10 · 10 · 6 / 31 → 10 · 10 · 11) · 15 台以下 = 今まで通り 1 組 */
+const VAN_ONE_FILE_MAX=15,VAN_SPLIT_SIZE=10;
+function vanChunks(nos){if(nos.length<=VAN_ONE_FILE_MAX)return [nos];const r=[];let i=0;while(nos.length-i>VAN_ONE_FILE_MAX){r.push(nos.slice(i,i+VAN_SPLIT_SIZE));i+=VAN_SPLIT_SIZE;}r.push(nos.slice(i));return r;}
 function buildBalingDocx(){
   const ir={};let rc=10,pc=200,xml='';
   const ar=(c1,b1,c2,b2)=>{

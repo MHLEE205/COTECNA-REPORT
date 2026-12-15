@@ -140,6 +140,8 @@ body{min-height:100vh;font-size:13px;}
 .c02-tab:hover{color:var(--accent);}.c02-tab.on{background:var(--accent-btn);border-color:var(--accent);color:#fff;}
 #ksoPane{max-width:1280px;}
 #ksoFrame{display:block;width:100%;min-height:600px;border:0;}
+#sealPane{max-width:1280px;}
+#sealFrame{display:block;width:100%;min-height:600px;border:0;}
 </style>
 </head>
 <body>
@@ -148,6 +150,7 @@ body{min-height:100vh;font-size:13px;}
 <div class="c02-tabs" role="tablist">
   <button type="button" class="c02-tab on" id="tabReport" role="tab" aria-selected="true" onclick="showTab('report')">検査レポート</button>
   <button type="button" class="c02-tab" id="tabKso" role="tab" aria-selected="false" onclick="showTab('kso')">KSO申請</button>
+  <button type="button" class="c02-tab" id="tabSeal" role="tab" aria-selected="false" onclick="showTab('seal')">シール在庫</button>
 </div>
 <div class="main">
 <div class="steps">
@@ -225,6 +228,7 @@ body{min-height:100vh;font-size:13px;}
 </div>
 </div><!-- /main -->
 <div class="main" id="ksoPane" style="display:none"><iframe id="ksoFrame" title="KSO申請"></iframe></div>
+<div class="main" id="sealPane" style="display:none"><iframe id="sealFrame" title="シール在庫"></iframe></div>
 <!-- v15.14: 写真選びは #app の中に置く — LEENAI.init は <body> 直下の要素を全部 display:none にし、ログイン後は #app だけ戻すため
      (#app の外にあった v15.13 までは「選ぶ」を押しても画面に何も出なかった · REQ 0001 #1) -->
 <div class="picker" id="picker" role="dialog" aria-modal="true" aria-labelledby="pickerTitle">
@@ -241,6 +245,7 @@ body{min-height:100vh;font-size:13px;}
 
 <script>
 /* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.20 (2026-12-15)
+   v15.21: 上部タブに「シール在庫」(seal.html を iframe で開く · KSO申請タブと同じ作り) を追加 — 検査レポート · KSO申請 · v15.20 の VAN の Word 分割は変更なし
    v15.20: VAN の Word の分け方を変更 (REQ 0006 · 형님 D-34 A · D-30 A を置き換え) — 15 台以下 = {名前}_VAN.docx 1 つ · 16 台以上 = 残りが 15 台を超える間 前から 10 台ずつ分け、残り (1 ~ 15 台) を最後のファイルに (16 台 → 10 · 6 / 25 台 → 10 · 15 / 26 台 → 10 · 10 · 6) · ファイル名 · 中身 · BALING · 写真 · 日付は変更なし
    v15.19: VAN の検査台数が 20 台を超えると 順番に 10 台ずつ Word を分ける (REQ 0002 #2 · 형님 D-30 A) — {名前}_VAN 1.docx · {名前}_VAN 2.docx … · 20 台以下は今まで通り {名前}_VAN.docx 1 つ (中身も同じ) · BALING · 写真 · 日付は変更なし
    v15.18: 写真選びの一覧で、この件の PHOTO REPORT (VAN の枠 · BALING) に使っている写真を半透明の灰色 + 「使用済」 で表示 (REQ 0003 ① · REQ 0004) — 灰色でも選べる · 自動配置 · 組 · 日付 · Word は変更なし
@@ -1551,28 +1556,32 @@ function startTool(){
   const miss=commonMissing();
   if(miss.length)flog('共通ファイル (LEENAI_COMMON) が古いため使えません。必要な値: '+miss.join(' · '),'err');
 }
-/* v15.12: 上部タブ。KSO申請は kso.html を iframe で開く (初めて開いた時に src を設定) */
+/* v15.21: 上部タブ (検査レポート / KSO申請 / シール在庫)。KSO申請・シール在庫は iframe で開く (初めて開いた時に src を設定) */
 function showTab(name){
-  const kso=name==='kso';
-  const report=document.querySelector('.main:not(#ksoPane)'),pane=document.getElementById('ksoPane'),fr=document.getElementById('ksoFrame');
-  report.style.display=kso?'none':'';
-  pane.style.display=kso?'':'none';
-  if(kso&&!fr.getAttribute('src'))fr.src='kso.html';
-  document.getElementById('tabReport').classList.toggle('on',!kso);
-  document.getElementById('tabReport').setAttribute('aria-selected',String(!kso));
-  document.getElementById('tabKso').classList.toggle('on',kso);
-  document.getElementById('tabKso').setAttribute('aria-selected',String(kso));
+  const panes={kso:['ksoPane','ksoFrame','kso.html','tabKso'],seal:['sealPane','sealFrame','seal.html','tabSeal']};
+  const report=document.querySelector('.main:not(#ksoPane):not(#sealPane)');
+  report.style.display=name==='report'?'':'none';
+  document.getElementById('tabReport').classList.toggle('on',name==='report');
+  document.getElementById('tabReport').setAttribute('aria-selected',String(name==='report'));
+  for(const [k,[pane,frame,src,tab]] of Object.entries(panes)){
+    const on=name===k,fr=document.getElementById(frame);
+    document.getElementById(pane).style.display=on?'':'none';
+    if(on&&!fr.getAttribute('src'))fr.src=src;
+    document.getElementById(tab).classList.toggle('on',on);
+    document.getElementById(tab).setAttribute('aria-selected',String(on));
+  }
 }
 window.addEventListener('message',function(e){
   if(e.origin!==location.origin)return;
   const d=e.data;
-  if(!d||d.type!=='leenai-kso-height'||typeof d.height!=='number'||!isFinite(d.height))return;
-  document.getElementById('ksoFrame').style.height=Math.max(600,Math.ceil(d.height))+'px';
+  if(!d||typeof d.height!=='number'||!isFinite(d.height))return;
+  const id=d.type==='leenai-kso-height'?'ksoFrame':d.type==='leenai-seal-height'?'sealFrame':null;
+  if(id)document.getElementById(id).style.height=Math.max(600,Math.ceil(d.height))+'px';
 });
 LEENAI.init({
   sys:'C-02',
   name:'COTECNAレポートツール',
-  version:'15.20',
+  version:'15.21',
   date:'2026-12-15',
   desc:'COMPASS・COTECNA 検査書類・SharePoint の写真から COTECNA 検査レポート (VAN・BALING) を作成します',
   onReady:startTool,

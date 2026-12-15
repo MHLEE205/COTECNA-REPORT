@@ -174,8 +174,9 @@ async function dv(path) {
   const tok = await LX.auth.token('dataverse');
   let url = LX.DV_URL + '/api/data/v9.2/' + path, out = [];
   while (url) {
-    const r = await fetch(url, { headers: { Authorization: 'Bearer ' + tok, Accept: 'application/json', 'OData-Version': '4.0',
-      Prefer: 'odata.maxpagesize=5000,odata.include-annotations="OData.Community.Display.V1.FormattedValue"' } });
+    const u = url;
+    const r = await retryFetch(() => fetch(u, { headers: { Authorization: 'Bearer ' + tok, Accept: 'application/json', 'OData-Version': '4.0',
+      Prefer: 'odata.maxpagesize=5000,odata.include-annotations="OData.Community.Display.V1.FormattedValue"' } }));
     if (!r.ok) throw new Error(`COMPASS ${r.status}: ${(await r.text()).slice(0, 200)}`);
     const j = await r.json();
     if (!('value' in j)) return j;
@@ -228,10 +229,20 @@ function allRecords() {
 /* ── SharePoint (Graph) ── */
 const GRAPH = 'https://graph.microsoft.com/v1.0/drives/';
 const spEnc = p => p.split('/').map(encodeURIComponent).join('/');
+/* 混み合い (429・503・504) は Retry-After (無ければ 2・4・8・16 秒) を待って最大 5 回やり直す */
+async function retryFetch(make) {
+  for (let t = 0; ; t++) {
+    const r = await make();
+    if (![429, 503, 504].includes(r.status) || t >= 4) return r;
+    const wait = Math.min(30, parseInt(r.headers.get('Retry-After') || '', 10) || 2 ** (t + 1));
+    if (LX.loading && LX.loading.update) LX.loading.update(`SharePoint・COMPASS が混み合っています。${wait} 秒待ってやり直します (${t + 1}/4)…`);
+    await new Promise(ok => setTimeout(ok, wait * 1000));
+  }
+}
 async function gfetch(url, opt = {}) {
   const tok = await LX.auth.token('graph');
-  opt.headers = Object.assign({ Authorization: 'Bearer ' + tok }, opt.headers || {});
-  return fetch(url, opt);
+  const o = Object.assign({ cache: 'no-store' }, opt, { headers: Object.assign({ Authorization: 'Bearer ' + tok }, opt.headers || {}) });
+  return retryFetch(() => fetch(url, o));
 }
 const emptyDb = () => ({ title: 'C-02 シール在庫', batches: {}, seals: {}, records: {}, voids: {}, assign: {}, imports: [] });
 async function readDb() {
@@ -374,6 +385,10 @@ function applyImport(db, x) {
 }
 
 /* ── 集計 ── */
+function isDispatchPlant(plant) {
+  const n = nk(plant);
+  return (Z.M.poi || []).some(r => r.inspection_mode === 'dispatch' && String(r.plant_match || '').split(';').some(x => nk(x) === n));
+}
 function siteIndex() {
   const idx = {};
   for (const s of Z.M.site) for (const a of String(s.aliases || '').split(';').map(nk).filter(Boolean)) idx[a] = s.site_key;
@@ -430,6 +445,7 @@ function calc() {
   for (const p of Z.plan) {
     if (sealedCt.has(p.ct)) continue;                        // もう封印済み (SEAL 記録にある)
     const k = siteOf(p.plant);
+    if (!k && isDispatchPlant(p.plant)) continue;               // ふだん派遣検査の場所 (kso_poi inspection_mode = dispatch) は検査員のシール
     if (!k) { I.planUnmapped[p.plant || '(場所なし)'] = (I.planUnmapped[p.plant || '(場所なし)'] || 0) + 1; continue; }
     S[k].plan[p.date] = (S[k].plan[p.date] || 0) + 1; S[k].planTotal++;
   }
@@ -560,7 +576,7 @@ async function importFiles(files) {
     res.forEach((n, i) => log(`✅ ${parsed[i].file}: ${n.batches ? `台帳 ${n.batches} 回分・シール ${n.seals} 本 (新しく ${n.newSeals} 本)` : ''}${n.records ? `SEAL 記録 ${n.records} 行 (新しく ${n.newRecords} 行)` : ''}${n.old ? ` (settings seal_batch_from より前の ${n.old} 回分は数えません)` : ''}${parsed[i].assign.length ? ` 発送先 ${parsed[i].assign.length} 本 (変わった ${n.assign || 0} 本)` : ''}`, 'ok'));
     calc(); render();
     LX.toast('取り込みました', 'ok');
-  } catch (e) { log('⚠ ' + e.message, 'err'); LX.toast(e.message, 'error'); }
+  } catch (e) { log('⚠ ' + e.message + ' — 保存できませんでした。少し待ってから、もう一度 Excel を落としてください', 'err'); LX.toast(e.message, 'error'); }
   finally { LX.loading.hide(); }
 }
 function setupDrop() {
@@ -849,8 +865,8 @@ async function loadAll() {
   LX.loading.show('読み込み中…');
   try {
     const g = n => LX.master.get('kso_' + n);
-    const [settings, site] = await Promise.all([g('settings'), g('seal_site')]);
-    Z.M = { settings: Object.fromEntries(settings.map(r => [r.key, r.value || ''])), site };
+    const [settings, site, poi] = await Promise.all([g('settings'), g('seal_site'), g('poi')]);
+    Z.M = { settings: Object.fromEntries(settings.map(r => [r.key, r.value || ''])), site, poi: poi || [] };
     if (!Z.M.settings.seal_db_sp_path) throw new Error('settings の seal_db_sp_path が空です');
     LX.loading.update('シールのデータ…');
     Z.db = (await readDb()).db;
@@ -885,8 +901,8 @@ function parentLeenai() {
 const SEAL_INIT = {
   sys: 'C-02',
   name: 'シール在庫',
-  version: '0.3.0',
-  date: '2026-12-14',
+  version: '0.3.1',
+  date: '2026-12-15',
   desc: 'COTECNA シールの場所ごとの在庫と COMPASS の自主検査の予定を比べ、足りない場所を知らせます',
   onReady: startTool,
 };

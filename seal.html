@@ -94,7 +94,7 @@
     </table>
     <div class="k-note" style="margin-top:10px">
       <b>在庫</b> … その場所に送ったシールのうち、台帳にも SEAL 記録にも使用が無く、不良・返送でもないもの (数字を押すと番号)。<br>
-      <b>予定</b> … COMPASS で作業日が今日以降の <b>自主検査</b> コンテナ (1 本 1 シール・SEAL 記録に入ったものは除く)。派遣検査は数えません。<br>
+      <b>予定</b> … COMPASS で作業日が今日以降の <b>自主検査</b> コンテナ (1 本 1 シール・SEAL 記録に入ったものは除く)。派遣検査 (kso_poi で派遣の場所を含む) は数えません。<br>
       <b>使用済み</b> … C-02 の SEAL 記録を開くたびに直接読みます (ダウンロード・取り込みは不要)。<br>
       <b>判定</b> … 場所ごとの目安はマスタ <b>kso_seal_site</b>: 「残 ○ 本以上」は予定のあとの残り、「○ 日分」はその日数の予定と最近の使用ペースの多い方と比べます。予定も最近の使用も無い場所は知らせません。
     </div>
@@ -107,7 +107,7 @@
     <div id="z-sched" style="margin-top:8px"><span class="sub">読み込み中…</span></div>
     <div class="k-note" style="margin-top:8px">
       COMPASS の作業日ごとのコンテナ本数 (S/I に VO がある = KSO 検査のある IV)。<span class="z-self">3</span> = <b>自主検査</b> (シールを使う)・<span class="z-disp">2</span> = <b>派遣検査</b> (検査員のシール・在庫から引かない)。
-      場所名・数字にカーソルを当てると IV 番号。右の「在庫」が自主検査の本数より少ないと ⚠。日数は settings <b>seal_schedule_days</b>。
+      場所名・数字にカーソルを当てると IV 番号。「残り」= 在庫 − この期間の自主検査 (マイナスなら ⚠)。自主・派遣は KSO申請と同じく、検査場所マスタ kso_poi の「いつも派遣・いつも自主」→ 無ければ COMPASS の検査フラグで決めます。日数は settings <b>seal_schedule_days</b>。
     </div>
   </div>
 
@@ -208,23 +208,19 @@ async function dvIn(entity, field, ids, select, size = 20) {
     out.push(...await dv(`${entity}?$filter=(${ids.slice(i, i + size).map(id => `${field} eq ${id}`).join(' or ')})&$select=${select}`));
   return out;
 }
-/* 自主検査の予定: 作業日が今日以降・crcf9_inspection = はい のコンテナ */
-async function loadPlan() {
-  const today = isoDay(new Date());
-  const ct = await dv(`crcf9_container_informations?$filter=crcf9_work_date ge ${today} and crcf9_inspection eq true&$select=crcf9_container_no,crcf9_work_date,_crcf9_parker_plant_id_value`);
-  const pids = [...new Set(ct.map(c => c._crcf9_parker_plant_id_value).filter(Boolean))];
-  const name = Object.fromEntries((await dvIn('crcf9_packer_plants', 'crcf9_packer_plantid', pids, 'crcf9_packer_plantid,crcf9_plant')).map(r => [r.crcf9_packer_plantid, r.crcf9_plant || '']));
-  Z.plan = ct.map(c => ({ date: String(c.crcf9_work_date || '').slice(0, 10), ct: zen(c.crcf9_container_no).toUpperCase(),
-    plant: name[c._crcf9_parker_plant_id_value] || fv(c, '_crcf9_parker_plant_id_value') }));
-}
-
-/* ── 検査スケジュール: 今日から settings seal_schedule_days 日 (S/I に VO がある = KSO 検査のある IV のコンテナ)
-   自主 = crcf9_inspection はい (シールを使う) / 派遣 = いいえ (検査員のシール) ── */
+/* ── 検査の予定 (今日以降のコンテナ): KSO 検査のある IV (S/I に VO) か、COMPASS で自主検査「はい」のもの
+   自主 / 派遣 の決め方は KSO申請と同じ: kso_poi inspection_mode (いつも派遣・いつも自主の場所) → 無ければ COMPASS の検査フラグ
+   Z.plan = 自主検査 (シールを使う)・Z.sched = 今日から settings seal_schedule_days 日 (自主・派遣とも) ── */
 const cleanVo = v => (/X\.\d+\.\d{6}/.exec(String(v || '')) || [''])[0];
-async function loadSchedule() {
+function poiMode(plant) {
+  const n = nk(plant);
+  const r = (Z.M.poi || []).find(r => String(r.plant_match || '').split(';').some(x => nk(x) === n));
+  return r && r.inspection_mode ? r.inspection_mode : '';
+}
+async function loadPlan() {
   const days = parseInt(Z.M.settings.seal_schedule_days || '14', 10) || 14;
   const from = isoDay(new Date()), to = isoDay(new Date(Date.now() + (days - 1) * 864e5));
-  const ct = await dv(`crcf9_container_informations?$filter=crcf9_work_date ge ${from} and crcf9_work_date le ${to}&$select=crcf9_container_no,crcf9_work_date,_crcf9_parker_plant_id_value,_crcf9_booking_id_value,crcf9_inspection`);
+  const ct = await dv(`crcf9_container_informations?$filter=crcf9_work_date ge ${from}&$select=crcf9_container_no,crcf9_work_date,_crcf9_parker_plant_id_value,_crcf9_booking_id_value,crcf9_inspection`);
   const bids = [...new Set(ct.map(c => c._crcf9_booking_id_value).filter(Boolean))];
   const bk = Object.fromEntries((await dvIn('cr49f_bookings', 'cr49f_bookingid', bids, 'cr49f_bookingid,cr49f_invoice_no,_cr49f_sale_contract_id_value')).map(b => [b.cr49f_bookingid, b]));
   const scids = [...new Set(Object.values(bk).map(b => b._cr49f_sale_contract_id_value).filter(Boolean))];
@@ -232,9 +228,17 @@ async function loadSchedule() {
     .filter(r => cleanVo(r.crcf9_vo_no)).map(r => r._cr49f_sale_contract_id_value));
   const pids = [...new Set(ct.map(c => c._crcf9_parker_plant_id_value).filter(Boolean))];
   const name = Object.fromEntries((await dvIn('crcf9_packer_plants', 'crcf9_packer_plantid', pids, 'crcf9_packer_plantid,crcf9_plant')).map(r => [r.crcf9_packer_plantid, r.crcf9_plant || '']));
-  Z.sched = { from, days, rows: ct.filter(c => { const b = bk[c._crcf9_booking_id_value]; return b && hasVo.has(b._cr49f_sale_contract_id_value); })
-    .map(c => ({ date: String(c.crcf9_work_date || '').slice(0, 10), self: c.crcf9_inspection === true, iv: zen((bk[c._crcf9_booking_id_value] || {}).cr49f_invoice_no).toUpperCase(),
-      plant: name[c._crcf9_parker_plant_id_value] || fv(c, '_crcf9_parker_plant_id_value') || '(作業場所なし)' })) };
+  const rows = [];
+  for (const c of ct) {
+    const b = bk[c._crcf9_booking_id_value] || {}, vo = hasVo.has(b._cr49f_sale_contract_id_value);
+    if (!vo && c.crcf9_inspection !== true) continue;                 // 検査の無いコンテナ
+    const plant = name[c._crcf9_parker_plant_id_value] || fv(c, '_crcf9_parker_plant_id_value') || '(作業場所なし)';
+    const mode = poiMode(plant) || (c.crcf9_inspection === true ? 'self' : 'dispatch');
+    rows.push({ date: String(c.crcf9_work_date || '').slice(0, 10), ct: zen(c.crcf9_container_no).toUpperCase(), plant, self: mode === 'self',
+      iv: zen(b.cr49f_invoice_no).toUpperCase() });
+  }
+  Z.plan = rows.filter(r => r.self);
+  Z.sched = { from, days, rows: rows.filter(r => r.date <= to) };
 }
 function renderSchedule() {
   const sc = Z.sched;
@@ -257,14 +261,15 @@ function renderSchedule() {
   for (const x of used) for (const [d, c] of Object.entries(x.cells)) { const t = tot[d] = tot[d] || { self: 0, disp: 0 }; t.self += c.self; t.disp += c.disp; }
   used.forEach(x => { tS += x.self; tD += x.disp; });
   const cell = c => !c ? '' : `${c.self ? `<span class="z-self" title="自主検査 (シールを使う)">${c.self}</span>` : ''}${c.disp ? `<span class="z-disp" title="派遣検査 (シール不要)">${c.disp}</span>` : ''}`;
-  const head = `<tr><th>場所</th>${dates.map(d => { const w = new Date(d + 'T00:00:00').getDay(); return `<th class="d${w === 0 || w === 6 ? ' we' : ''}">${md(d)}<br><span class="sub">${wk[w]}</span></th>`; }).join('')}<th>自主</th><th>派遣</th><th title="シール在庫 (自主検査の場所)">在庫</th></tr>`;
+  const head = `<tr><th>場所</th>${dates.map(d => { const w = new Date(d + 'T00:00:00').getDay(); return `<th class="d${w === 0 || w === 6 ? ' we' : ''}">${md(d)}<br><span class="sub">${wk[w]}</span></th>`; }).join('')}<th>自主</th><th>派遣</th><th title="シール在庫 (自主検査の場所)">在庫</th><th title="在庫 − この期間の自主検査">残り</th></tr>`;
   const body = used.map(x => {
     const st = x.site && Z.calc && Z.calc.S[x.site.site_key];
-    const short = st && x.self > st.stock.length;
+    const left = st ? st.stock.length - x.self : null, short = left !== null && left < 0;
     return `<tr><td title="${h([...x.ivs].join(', '))}"><b>${h(x.label)}</b></td>${dates.map(d => { const c = x.cells[d], w = new Date(d + 'T00:00:00').getDay(); return `<td class="d${w === 0 || w === 6 ? ' we' : ''}" title="${c ? h([...c.ivs].join(', ')) : ''}">${cell(c)}</td>`; }).join('')}`
-      + `<td class="n"><b>${x.self || ''}</b></td><td class="n sub">${x.disp || ''}</td><td class="n ${short ? 'err' : 'sub'}">${st ? st.stock.length : ''}${short ? ' ⚠' : ''}</td></tr>`;
+      + `<td class="n"><b>${x.self || ''}</b></td><td class="n sub">${x.disp || ''}</td><td class="n sub">${st ? st.stock.length : ''}</td>`
+      + `<td class="n ${short ? 'err' : ''}"><b>${left !== null && x.self ? left : ''}</b>${short ? ' ⚠' : ''}</td></tr>`;
   }).join('');
-  const foot = `<tr class="co"><td>合計</td>${dates.map(d => `<td class="d">${cell(tot[d])}</td>`).join('')}<td class="n">${tS}</td><td class="n">${tD}</td><td></td></tr>`;
+  const foot = `<tr class="co"><td>合計</td>${dates.map(d => `<td class="d">${cell(tot[d])}</td>`).join('')}<td class="n">${tS}</td><td class="n">${tD}</td><td></td><td></td></tr>`;
   $('z-sched').innerHTML = used.length ? `<div style="overflow-x:auto"><table class="k-tbl z-sch"><thead>${head}</thead><tbody>${body}${foot}</tbody></table></div>`
     : `<span class="sub">${md(dates[0])}〜${md(dates[dates.length - 1])} に検査の予定はありません</span>`;
   $('z-sched-note').textContent = `${md(dates[0])}〜${md(dates[dates.length - 1])} (${sc.days} 日)・自主 ${tS} 本・派遣 ${tD} 本`;
@@ -514,7 +519,6 @@ function calc() {
   for (const p of Z.plan) {
     if (sealedCt.has(p.ct)) continue;                        // もう封印済み (SEAL 記録にある)
     const k = siteOf(p.plant);
-    if (!k && isDispatchPlant(p.plant)) continue;               // ふだん派遣検査の場所 (kso_poi inspection_mode = dispatch) は検査員のシール
     if (!k) { I.planUnmapped[p.plant || '(場所なし)'] = (I.planUnmapped[p.plant || '(場所なし)'] || 0) + 1; continue; }
     S[k].plan[p.date] = (S[k].plan[p.date] || 0) + 1; S[k].planTotal++;
   }
@@ -945,8 +949,6 @@ async function loadAll() {
     await loadLive();
     LX.loading.update('COMPASS の自主検査の予定…');
     await loadPlan();
-    LX.loading.update('COMPASS の検査スケジュール…');
-    try { await loadSchedule(); } catch (e) { Z.sched = null; log('⚠ 検査スケジュール: ' + e.message, 'err'); }
     fillSites(); calc(); render();
     $('z-plan').textContent = `COMPASS 自主検査の予定 ${Z.plan.length} 本 (今日以降) を ${new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })} に読み込み`;
   } catch (e) { log('⚠ ' + e.message, 'err'); LX.toast(e.message, 'error'); }
@@ -974,7 +976,7 @@ function parentLeenai() {
 const SEAL_INIT = {
   sys: 'C-02',
   name: 'シール在庫',
-  version: '0.4.0',
+  version: '0.4.1',
   date: '2026-12-15',
   desc: 'COTECNA シールの場所ごとの在庫と COMPASS の自主検査の予定を比べ、足りない場所を知らせます',
   onReady: startTool,

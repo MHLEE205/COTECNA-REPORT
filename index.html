@@ -244,7 +244,8 @@ body{min-height:100vh;font-size:13px;}
 </div><!-- /app -->
 
 <script>
-/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.21 (2026-12-15)
+/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.22 (2026-12-15)
+   v15.22: seal 記録を読めなかった時に空の記録で上書きする不具合を修正 (12/14 · 485 件 → 20 件) — 429 · 503 · 504 は待って最大 4 回やり直す · 無い (404) 時だけ空で始める · 読めない/件数が減る時は保存しない
    v15.21: 上部タブに「シール在庫」(seal.html を iframe で開く · KSO申請タブと同じ作り) を追加 — 検査レポート · KSO申請 · v15.20 の VAN の Word 分割は変更なし
    v15.20: VAN の Word の分け方を変更 (REQ 0006 · 형님 D-34 A · D-30 A を置き換え) — 15 台以下 = {名前}_VAN.docx 1 つ · 16 台以上 = 残りが 15 台を超える間 前から 10 台ずつ分け、残り (1 ~ 15 台) を最後のファイルに (16 台 → 10 · 6 / 25 台 → 10 · 15 / 26 台 → 10 · 10 · 6) · ファイル名 · 中身 · BALING · 写真 · 日付は変更なし
    v15.19: VAN の検査台数が 20 台を超えると 順番に 10 台ずつ Word を分ける (REQ 0002 #2 · 형님 D-30 A) — {名前}_VAN 1.docx · {名前}_VAN 2.docx … · 20 台以下は今まで通り {名前}_VAN.docx 1 つ (中身も同じ) · BALING · 写真 · 日付は変更なし
@@ -340,14 +341,35 @@ async function dvGet(url){
 
 /* ── SharePoint (Graph) ── */
 function spEnc(p){return p.split('/').map(encodeURIComponent).join('/');}
+/* v15.22: 429 · 503 · 504 は Retry-After (無ければ 2 · 4 · 8 · 16 秒) を待って最大 4 回やり直す */
+const GR_RETRY_STATUS=[429,503,504],GR_RETRY_MAX=4;
+function grRetryWait(r,i){
+  const h=r.headers.get('Retry-After');
+  if(h){
+    const sec=Number(h);
+    if(isFinite(sec)&&sec>=0)return Math.min(sec,120)*1000;
+    const t=Date.parse(h);
+    if(!isNaN(t))return Math.min(Math.max(0,t-Date.now()),120000);
+  }
+  return 2000*Math.pow(2,i);
+}
 async function grFetch(url,opt,retried){
-  const tok=await LEENAI.auth.token('graph');
-  if(!tok)throw new Error('Graph トークンがありません (再ログインしてください)');
-  const o=Object.assign({cache:'no-store'},opt||{});
-  o.headers=Object.assign({Authorization:'Bearer '+tok},(opt&&opt.headers)||{});
-  const r=await fetch(url,o);
-  if(r.status===401&&!retried)return grFetch(url,opt,true);
-  return r;
+  let authRetried=!!retried;
+  for(let i=0;;i++){
+    const tok=await LEENAI.auth.token('graph');
+    if(!tok)throw new Error('Graph トークンがありません (再ログインしてください)');
+    const o=Object.assign({cache:'no-store'},opt||{});
+    o.headers=Object.assign({Authorization:'Bearer '+tok},(opt&&opt.headers)||{});
+    const r=await fetch(url,o);
+    if(r.status===401&&!authRetried){authRetried=true;i--;continue;}
+    if(GR_RETRY_STATUS.includes(r.status)&&i<GR_RETRY_MAX){
+      const w=grRetryWait(r,i);
+      log('  SharePoint が混んでいます ('+r.status+') — '+Math.round(w/1000)+' 秒後にやり直します ('+(i+1)+'/'+GR_RETRY_MAX+')','warn');
+      await new Promise(res=>setTimeout(res,w));
+      continue;
+    }
+    return r;
+  }
 }
 function grPathUrl(path){return GRAPH_BASE+'drives/'+driveId()+'/root:/'+spEnc(path)+':';}
 async function grJsonPath(path){
@@ -895,16 +917,25 @@ function addIssue(job,level,text,extra){
 function blocking(job){return job.issues.filter(i=>i.level==='red'&&!i.ack&&!i.hard);}
 function uniq(a){return [...new Set(a.filter(Boolean))];}
 
+/* v15.22: ファイルが無い (404) 時だけ空の記録で始める。それ以外の読み込みエラーは S.sealMaster を設定せずに例外を投げる
+   (12/14: 読めなかった時に空の記録で上書きし 485 件 → 20 件になった) */
 async function loadSealMaster(){
   if(S.sealMaster)return S.sealMaster;
-  try{S.sealMaster=await grJsonPath(SEAL_JSON_PATH)||{records:{}};}catch(e){S.sealMaster={records:{}};log('seal 記録を読めません: '+e.message,'warn');}
-  if(!S.sealMaster.records)S.sealMaster.records={};
-  return S.sealMaster;
+  const d=await grJsonPath(SEAL_JSON_PATH);
+  let m;
+  if(d===null)m={records:{}};
+  else if(d&&typeof d==='object'&&!Array.isArray(d))m=d;
+  else throw new Error('seal 記録の形が正しくありません');
+  if(!m.records||typeof m.records!=='object')m.records={};
+  S.sealCount=Math.max(S.sealCount||0,Object.keys(m.records).length);
+  S.sealMaster=m;
+  return m;
 }
 /* 営業所の英語名: これまでの seal 記録 (営業所(JP) → 営業所(EN)) から · 無ければ検査書類の INSPECTOR PLACE */
 async function plantEnOf(plantJa){
   if(!plantJa)return '';
-  const m=await loadSealMaster();
+  let m;
+  try{m=await loadSealMaster();}catch(e){log('seal 記録を読めません: '+e.message,'warn');return '';}
   let best=null;
   Object.values(m.records).forEach(r=>{if(r.plant_jp===plantJa&&r.plant_en&&(!best||(r.saved_at||'')>(best.saved_at||'')))best=r;});
   return best?best.plant_en:'';
@@ -1512,7 +1543,14 @@ async function proceedSelected(){
 async function saveSealRecords(job){
   if(LEENAI.auth.status.graph!=='ok')return;
   try{
-    S.sealMaster=null;const m=await loadSealMaster();
+    /* v15.22: 読めなかったら保存しない · 読み直した件数が前より減っていたら保存しない */
+    const before=S.sealCount||0;
+    S.sealMaster=null;
+    let m;
+    try{m=await loadSealMaster();}
+    catch(e){log('  seal 記録を読めなかったので保存しませんでした。もう一度実行してください ('+e.message+')','err');return;}
+    const loaded=Object.keys(m.records).length;
+    if(loaded<before){S.sealMaster=null;log('  seal 記録を読めなかったので保存しませんでした。もう一度実行してください (読み直した件数 '+loaded+' 件が前の '+before+' 件より少ない)','err');return;}
     const now=new Date().toISOString(),r=job.row;
     const en=(job.place.split(' / ')[1]||'').trim();
     /* v15.6: 記録のキー = IV | Partial | CT (コンテナは別の船積みで再び使われるため、CT 番号だけのキーだと前の記録を上書きしてしまう)
@@ -1528,7 +1566,10 @@ async function saveSealRecords(job){
         saved_at:now,first_saved_at:(prev&&(prev.first_saved_at||prev.saved_at))||now};
     });
     m.version='1.1';m.key='iv_no|partial|ct_no';m.updated_at=now;
+    const after=Object.keys(m.records).length;
+    if(after<loaded){S.sealMaster=null;log('  seal 記録の件数が減るため保存しませんでした ('+loaded+' → '+after+' 件)。もう一度実行してください','err');return;}
     await grPutJson(SEAL_JSON_PATH,m);
+    S.sealCount=Math.max(S.sealCount||0,after);
     log('  seal 記録を保存しました ('+job.cts.length+' CT)','ok');
   }catch(e){log('  seal 記録を保存できません: '+e.message,'warn');}
 }
@@ -1581,7 +1622,7 @@ window.addEventListener('message',function(e){
 LEENAI.init({
   sys:'C-02',
   name:'COTECNAレポートツール',
-  version:'15.21',
+  version:'15.22',
   date:'2026-12-15',
   desc:'COMPASS・COTECNA 検査書類・SharePoint の写真から COTECNA 検査レポート (VAN・BALING) を作成します',
   onReady:startTool,

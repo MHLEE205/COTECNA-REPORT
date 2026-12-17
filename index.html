@@ -134,6 +134,10 @@ body{min-height:100vh;font-size:13px;}
 .pair.need{border:2px solid var(--error);}
 .bcell:hover img,.bcell:focus img{opacity:.8;}
 @media(max-width:700px){.slot-grid{grid-template-columns:repeat(3,1fr);}}
+/* v15.23: 鮮明化 ON/OFF (写真の右上 · REQ 0007) */
+#app .sharp-btn{position:absolute;top:3px;right:3px;z-index:2;font-size:9px;line-height:1.3;padding:1px 5px;border-radius:4px;border:1px solid var(--border);background:rgba(0,0,0,.55);color:#ddd;cursor:pointer;font-family:inherit;}
+#app .sharp-btn.on{background:var(--info,#2b7de9);border-color:var(--info,#2b7de9);color:#fff;font-weight:700;}
+#app .sharp-btn:focus{outline:2px solid var(--accent);}
 /* v15.12: 上部タブ (検査レポート / KSO申請) */
 .c02-tabs{max-width:960px;margin:0 auto;padding:12px 16px 0;display:flex;gap:6px;border-bottom:1px solid var(--border);}
 .c02-tab{padding:7px 16px;border:1px solid var(--border);border-bottom:none;border-radius:8px 8px 0 0;background:var(--surface2);color:var(--text2);font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;}
@@ -244,7 +248,9 @@ body{min-height:100vh;font-size:13px;}
 </div><!-- /app -->
 
 <script>
-/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.22 (2026-12-15)
+/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.23 (2026-12-17)
+   v15.23: 番号が写る写真 (VAN の右扉 = コンテナ番号 · COTECNA シール) を Word に入れる前に鮮明化 (REQ 0007 · 형님 D-36 B · COTECNA からの依頼) — 明るさ · コントラストの自動調整 (両端 1 % を切って伸ばす) + 弱いアンシャープマスク · 大きさ · 構図はそのまま · JPEG 0.92 ·
+           枠ごとに「鮮明化 ON/OFF」(右扉 · シール = ON · ほかの枠 · BALING = OFF · 押すと切り替え) · 日付を入れる写真は 鮮明化 → 日付 の順 · SharePoint の元の写真は変えない (Word の中だけ)
    v15.22: seal 記録を読めなかった時に空の記録で上書きする不具合を修正 (12/14 · 485 件 → 20 件) — 429 · 503 · 504 は待って最大 4 回やり直す · 無い (404) 時だけ空で始める · 読めない/件数が減る時は保存しない
    v15.21: 上部タブに「シール在庫」(seal.html を iframe で開く · KSO申請タブと同じ作り) を追加 — 検査レポート · KSO申請 · v15.20 の VAN の Word 分割は変更なし
    v15.20: VAN の Word の分け方を変更 (REQ 0006 · 형님 D-34 A · D-30 A を置き換え) — 15 台以下 = {名前}_VAN.docx 1 つ · 16 台以上 = 残りが 15 台を超える間 前から 10 台ずつ分け、残り (1 ~ 15 台) を最後のファイルに (16 台 → 10 · 6 / 25 台 → 10 · 15 / 26 台 → 10 · 10 · 6) · ファイル名 · 中身 · BALING · 写真 · 日付は変更なし
@@ -569,6 +575,46 @@ async function stampDate(b64,dateStr){
   const pad=Math.round(fs*0.5),tw=ctx.measureText(dateStr).width,x=img.width-tw-pad*2,y=img.height-pad;
   ctx.fillStyle='rgba(0,0,0,0.55)';ctx.fillRect(x-pad/2,y-fs-pad/2,tw+pad,fs+pad);
   ctx.fillStyle='#ffffff';ctx.fillText(dateStr,x,y);
+  return c.toDataURL('image/jpeg',0.92).split(',')[1];
+}
+/* v15.23: 番号を読みやすくする鮮明化 (REQ 0007 · D-36 B) — 外部ライブラリなし · 大きさ · 構図 · 内容はそのまま (切る · 消す · 描き足す なし)
+   ① 明るさ · コントラスト: 明るさの分布の両端 1 % を切って 0 ~ 255 に伸ばす (R · G · B に同じ式 = 色合いは変えない · 伸ばしすぎない上限 3 倍)
+   ② 弱いアンシャープマスク (ぼかした絵との差を 0.6 倍足す · 文字の縁をはっきり) ③ JPEG 0.92 */
+const SHARP_SLOTS=['right_door','cotecna_seal'];   /* 自動で鮮明化する枠 = 番号が写る枠 (VAN 右扉のコンテナ番号 · COTECNA シール番号) */
+const SHARP_AMOUNT=0.6,SHARP_CLIP=0.01,SHARP_MAX_GAIN=3;
+function enhancePixels(d,w,h){
+  const n=w*h,hist=new Uint32Array(256);
+  for(let i=0,k=0;i<n;i++,k+=4)hist[(d[k]*77+d[k+1]*150+d[k+2]*29)>>8]++;
+  const cut=Math.floor(n*SHARP_CLIP);let lo=0,hi=255,acc=0;
+  while(lo<255&&(acc+=hist[lo])<=cut)lo++;
+  acc=0;while(hi>0&&(acc+=hist[hi])<=cut)hi--;
+  /* 伸ばし方: lo → 0 · hi → 255 (上限 3 倍を超える時は 3 倍で lo と hi の真ん中を 127.5 に) · 全部同じ明るさの写真はそのまま */
+  const full=hi>lo?255/(hi-lo):1,gain=Math.min(full,SHARP_MAX_GAIN),off=gain===full?lo:(lo+hi)/2-127.5/gain,lut=new Uint8ClampedArray(256);
+  for(let v=0;v<256;v++)lut[v]=hi>lo?Math.round((v-off)*gain):v;
+  /* ぼかし = 縦横の箱ぼかし (半径 r · 長辺 2000px 以下は 1 · それより大きい写真は 2) · メモリを抑えるため 1 色ずつ */
+  const r=Math.max(w,h)>2000?2:1,win=2*r+1,a=new Uint8Array(n),tmp=new Float32Array(n),bl=new Float32Array(n);
+  for(let c=0;c<3;c++){
+    for(let i=0;i<n;i++)a[i]=lut[d[i*4+c]];
+    for(let y=0;y<h;y++){
+      const row=y*w;let sum=0;
+      for(let x=-r;x<=r;x++)sum+=a[row+Math.min(w-1,Math.max(0,x))];
+      for(let x=0;x<w;x++){tmp[row+x]=sum/win;sum+=a[row+Math.min(w-1,x+r+1)]-a[row+Math.max(0,x-r)];}
+    }
+    for(let x=0;x<w;x++){
+      let sum=0;
+      for(let y=-r;y<=r;y++)sum+=tmp[Math.min(h-1,Math.max(0,y))*w+x];
+      for(let y=0;y<h;y++){bl[y*w+x]=sum/win;sum+=tmp[Math.min(h-1,y+r+1)*w+x]-tmp[Math.max(0,y-r)*w+x];}
+    }
+    for(let i=0;i<n;i++)d[i*4+c]=a[i]+SHARP_AMOUNT*(a[i]-bl[i]);
+  }
+  return d;
+}
+async function enhancePhoto(b64){
+  const img=await b64Img(b64);
+  const w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;
+  const c=document.createElement('canvas');c.width=w;c.height=h;
+  const ctx=c.getContext('2d');ctx.drawImage(img,0,0);
+  const id=ctx.getImageData(0,0,w,h);enhancePixels(id.data,w,h);ctx.putImageData(id,0,0);
   return c.toDataURL('image/jpeg',0.92).split(',')[1];
 }
 async function loadPhoto(p){
@@ -1263,7 +1309,7 @@ function renderJob(job){
       const p=c.slots[s];
       const bad=job.issues.some(i=>i.ct===c.ctNo&&i.slot===s&&i.level==='red'&&!i.ack);
       h+=`<div class="slot ${p?(bad?'red':'ok'):'red'}" tabindex="0" role="button" aria-label="${esc(c.ctNo)} ${SLOT_JA[s]} を選び直す" onclick="openPicker(${jsArg(r.groupKey)},${ci},'${s}')" onkeydown="if(event.key==='Enter')openPicker(${jsArg(r.groupKey)},${ci},'${s}')">
-        ${p?`<img src="${imgSrc(p)}" alt="${esc(SLOT_JA[s])}">`:'<div class="none">なし</div>'}<div class="cap">${SLOT_JA[s]}${p?' · '+esc(p.name):''}</div></div>`;
+        ${p?`<img src="${imgSrc(p)}" alt="${esc(SLOT_JA[s])}">${sharpBtn(sharpOn(c,s),`toggleSharp(${jsArg(r.groupKey)},${ci},'${s}')`,esc(c.ctNo)+' '+SLOT_JA[s])}`:'<div class="none">なし</div>'}<div class="cap">${SLOT_JA[s]}${p?' · '+esc(p.name):''}</div></div>`;
     });
     h+='</div></div>';
   });
@@ -1272,11 +1318,11 @@ function renderJob(job){
     const needTxt=Object.keys(B.need||{}).map(k=>(k||'品目不明')+' '+B.need[k]).join(' · ')||'不明';
     const K=jsArg(r.groupKey),done=B.pairs.filter(x=>x.open&&x.rebale).length;
     /* v15.7: どの写真もクリックで選び直せる (v14.1 と同じく人が必ず選べる) */
-    const cell=(p,alt,call)=>`<div class="bcell" tabindex="0" role="button" aria-label="${alt} を選ぶ" onclick="${call}" onkeydown="if(event.key==='Enter'){${call}}">${p?`<img src="${imgSrc(p)}" alt="${alt}">`:'<div class="none">選ぶ</div>'}</div>`;
+    const cell=(p,alt,call,tg,ix)=>`<div class="bcell" tabindex="0" role="button" aria-label="${alt} を選ぶ" onclick="${call}" onkeydown="if(event.key==='Enter'){${call}}">${p?`<img src="${imgSrc(p)}" alt="${alt}">${sharpBtn(balSharpOn(B,p),`toggleBalSharp(${K},'${tg}',${ix})`,alt)}`:'<div class="none">選ぶ</div>'}</div>`;
     h+=`<div class="ct-block"><div class="ct-title">BALING <small>写真 ${B.photos.length} 枚 · 検査数 ${esc(needTxt)} · 組 ${done} · 全景 ${B.goods.length} · 検査員 ${B.insp.length} · 写真をクリックすると選び直せます</small></div><div class="pair-grid">`;
-    h+=`<div class="pair ${B.goods.length?'':'need'}"><div class="imgs one">${cell(B.goods[0],'Goods at Yard',`openBalingPicker(${K},'goods',0)`)}</div><div class="cap">Goods at Yard · ${esc((B.goods[0]||{}).date||'')}</div></div>`;
-    h+=`<div class="pair ${B.insp.length?'':'need'}"><div class="imgs one">${cell(B.insp[0],'Inspector with Goods',`openBalingPicker(${K},'insp',0)`)}</div><div class="cap">Inspector · ${esc((B.insp[0]||{}).date||'')}</div></div>`;
-    B.pairs.forEach((x,i)=>{h+=`<div class="pair ${x.open&&x.rebale?'':'need'}"><div class="imgs">${cell(x.open,'Open bale '+(i+1),`openBalingPicker(${K},'open',${i})`)}${cell(x.rebale,'Re-bale '+(i+1),`openBalingPicker(${K},'rebale',${i})`)}</div><div class="cap">#${i+1} ${esc(x.item||'')} · ${esc(x.date||'')} <button class="btn btn-ghost btn-sm" style="padding:0 6px;" onclick="removePair(${K},${i})" aria-label="組 ${i+1} を外す">×</button></div></div>`;});
+    h+=`<div class="pair ${B.goods.length?'':'need'}"><div class="imgs one">${cell(B.goods[0],'Goods at Yard',`openBalingPicker(${K},'goods',0)`,'goods',0)}</div><div class="cap">Goods at Yard · ${esc((B.goods[0]||{}).date||'')}</div></div>`;
+    h+=`<div class="pair ${B.insp.length?'':'need'}"><div class="imgs one">${cell(B.insp[0],'Inspector with Goods',`openBalingPicker(${K},'insp',0)`,'insp',0)}</div><div class="cap">Inspector · ${esc((B.insp[0]||{}).date||'')}</div></div>`;
+    B.pairs.forEach((x,i)=>{h+=`<div class="pair ${x.open&&x.rebale?'':'need'}"><div class="imgs">${cell(x.open,'Open bale '+(i+1),`openBalingPicker(${K},'open',${i})`,'open',i)}${cell(x.rebale,'Re-bale '+(i+1),`openBalingPicker(${K},'rebale',${i})`,'rebale',i)}</div><div class="cap">#${i+1} ${esc(x.item||'')} · ${esc(x.date||'')} <button class="btn btn-ghost btn-sm" style="padding:0 6px;" onclick="removePair(${K},${i})" aria-label="組 ${i+1} を外す">×</button></div></div>`;});
     h+=`</div><div class="mt8"><button class="btn btn-ghost btn-sm" onclick="addPair(${K})">＋ 組を足す (開梱 · 再梱包を選ぶ)</button></div></div>`;
   }
   if(job.state!=='run'){
@@ -1458,16 +1504,30 @@ openPicker=safeUi('openPicker',openPicker);pickPhoto=safeUi('pickPhoto',pickPhot
 openBalingPicker=safeUi('openBalingPicker',openBalingPicker);pickBalingPhoto=safeUi('pickBalingPhoto',pickBalingPhoto);
 addPair=safeUi('addPair',addPair);removePair=safeUi('removePair',removePair);forceBaling=safeUi('forceBaling',forceBaling);
 addLocalBalingPhotos=safeUi('addLocalBalingPhotos',addLocalBalingPhotos);chooseDoc=safeUi('chooseDoc',chooseDoc);chooseDocFile=safeUi('chooseDocFile',chooseDocFile);
-ackIssue=safeUi('ackIssue',ackIssue);setPlace=safeUi('setPlace',setPlace);setSeal=safeUi('setSeal',setSeal);
+ackIssue=safeUi('ackIssue',ackIssue);toggleSharp=safeUi('toggleSharp',toggleSharp);toggleBalSharp=safeUi('toggleBalSharp',toggleBalSharp);setPlace=safeUi('setPlace',setPlace);setSeal=safeUi('setSeal',setSeal);
 
 /* ══════════ レポート作成 (VAN · BALING · D16) ══════════ */
-async function finalB64(p,date,hasDate){
+async function finalB64(p,date,hasDate,sharp){
   await loadPhoto(p);
-  if(hasDate!==false||!date)return p.b64;
-  p.stamped=p.stamped||{};
-  if(!p.stamped[date])p.stamped[date]=await stampDate(p.b64,date);
-  return p.stamped[date];
+  /* v15.23: 鮮明化 → 日付 の順 (日付の文字は鮮明化しない) · 鮮明化しない写真は v15.22 と同じ */
+  let src=p.b64;
+  if(sharp){if(!p.enh)p.enh=await enhancePhoto(p.b64);src=p.enh;}
+  if(hasDate!==false||!date)return src;
+  const k=sharp?'stampedEnh':'stamped';
+  p[k]=p[k]||{};
+  if(!p[k][date])p[k][date]=await stampDate(src,date);
+  return p[k][date];
 }
+/* v15.23: 鮮明化するか — VAN の枠 = 右扉 · シールは ON (押すと OFF) · ほかは OFF (押すと ON) · BALING = 写真ごと OFF (押すと ON) */
+function sharpOn(c,s){return (c.sharp&&s in c.sharp)?!!c.sharp[s]:SHARP_SLOTS.includes(s);}
+function balSharpOn(B,p){return !!(p&&B&&B.sharp&&B.sharp[photoKey(p)]);}
+function toggleSharp(key,ci,s){const j=jobReady(key);if(!j)return;const c=j.cts[ci];if(!c)return;c.sharp=c.sharp||{};c.sharp[s]=!sharpOn(c,s);afterEdit(j);}
+function toggleBalSharp(key,target,idx){
+  const j=jobReady(key);if(!j)return;const B=j.baling;
+  const p=target==='goods'?B.goods[idx]:target==='insp'?B.insp[idx]:(B.pairs[idx]||{})[target];
+  if(!p)return;B.sharp=B.sharp||{};const k=photoKey(p);B.sharp[k]=!B.sharp[k];afterEdit(j);
+}
+function sharpBtn(on,call,label){return `<button type="button" class="sharp-btn${on?' on':''}" aria-pressed="${on?'true':'false'}" aria-label="${label} の鮮明化 (Word の中だけ)" title="${on?'鮮明化 ON: Word には明るさ · コントラストを整えて文字をはっきりさせた写真を入れます (元の写真は変えません) · 押すと OFF':'鮮明化 OFF: Word には元の写真を入れます · 押すと ON'}" onclick="event.stopPropagation();${call}" onkeydown="event.stopPropagation()">鮮明化 ${on?'ON':'OFF'}</button>`;}
 async function buildReports(job){
   if(!job||blocking(job).length)return;
   try{
@@ -1480,7 +1540,7 @@ async function buildReports(job){
     for(const c of job.cts){
       no++;S.containers.push({no,container:c.ctNo,seal:c.seal,date:c.date});
       const cl={};
-      for(const s of SLOT_ORDER){const p=c.slots[s];if(p)cl[s]=await finalB64(p,c.date,c.hasDate[s]);}
+      for(const s of SLOT_ORDER){const p=c.slots[s];if(p)cl[s]=await finalB64(p,c.date,c.hasDate[s],sharpOn(c,s));}
       S.classifiedVan[no]=cl;
     }
     const out=[];
@@ -1495,20 +1555,20 @@ async function buildReports(job){
     const B=job.baling;
     if(!Object.keys(B.short||{}).length&&B.pairs.some(x=>x.open&&x.rebale)&&B.goods.length&&B.insp.length){
       const pairs=[];
-      for(const x of byPairDate(B.pairs.filter(x=>x.open&&x.rebale)))pairs.push({open:await finalB64(x.open,x.date,x.open.hasDate),rebale:await finalB64(x.rebale,x.date,x.rebale.hasDate)});
+      for(const x of byPairDate(B.pairs.filter(x=>x.open&&x.rebale)))pairs.push({open:await finalB64(x.open,x.date,x.open.hasDate,balSharpOn(B,x.open)),rebale:await finalB64(x.rebale,x.date,x.rebale.hasDate,balSharpOn(B,x.rebale))});
       const g=[],ins=[];
-      for(const p of B.goods)g.push(await finalB64(p,p.date,p.hasDate));
-      for(const p of B.insp)ins.push(await finalB64(p,p.date,p.hasDate));
+      for(const p of B.goods)g.push(await finalB64(p,p.date,p.hasDate,balSharpOn(B,p)));
+      for(const p of B.insp)ins.push(await finalB64(p,p.date,p.hasDate,balSharpOn(B,p)));
       S.classifiedBaling={goods_yards:g,inspectors:ins,pairs,rebales:[],open_bales:[]};
       out.push({buf:buildBalingDocx(),name:name+'_BALING.docx',label:'BALING'});
     }else if(job.forceBaling){
       /* v15.9: 写真が足りなくても 未完成 のまま作る (空欄は担当者が Word で直す) — 형님 2026-12-01
          「없으면 없는 대로 일단 만들어져서 담당자가 수정을 하던 할 텐데 … 원천 봉쇄는 문제」 */
       const pairs=[];
-      for(const x of byPairDate(draftPairs(B)))pairs.push({open:x.open?await finalB64(x.open,x.date,x.open.hasDate):null,rebale:x.rebale?await finalB64(x.rebale,x.date,x.rebale.hasDate):null});
+      for(const x of byPairDate(draftPairs(B)))pairs.push({open:x.open?await finalB64(x.open,x.date,x.open.hasDate,balSharpOn(B,x.open)):null,rebale:x.rebale?await finalB64(x.rebale,x.date,x.rebale.hasDate,balSharpOn(B,x.rebale)):null});
       const g=[],ins=[];
-      for(const p of B.goods)g.push(await finalB64(p,p.date,p.hasDate));
-      for(const p of B.insp)ins.push(await finalB64(p,p.date,p.hasDate));
+      for(const p of B.goods)g.push(await finalB64(p,p.date,p.hasDate,balSharpOn(B,p)));
+      for(const p of B.insp)ins.push(await finalB64(p,p.date,p.hasDate,balSharpOn(B,p)));
       S.classifiedBaling={goods_yards:g,inspectors:ins,pairs,rebales:[],open_bales:[]};
       out.push({buf:buildBalingDocx(),name:name+'_BALING_未完成.docx',label:'BALING (未完成)'});
     }
@@ -1622,8 +1682,8 @@ window.addEventListener('message',function(e){
 LEENAI.init({
   sys:'C-02',
   name:'COTECNAレポートツール',
-  version:'15.22',
-  date:'2026-12-15',
+  version:'15.23',
+  date:'2026-12-17',
   desc:'COMPASS・COTECNA 検査書類・SharePoint の写真から COTECNA 検査レポート (VAN・BALING) を作成します',
   onReady:startTool,
 });

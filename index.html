@@ -138,6 +138,9 @@ body{min-height:100vh;font-size:13px;}
 #app .sharp-btn{position:absolute;top:3px;right:3px;z-index:2;font-size:9px;line-height:1.3;padding:1px 5px;border-radius:4px;border:1px solid var(--border);background:rgba(0,0,0,.55);color:#ddd;cursor:pointer;font-family:inherit;}
 #app .sharp-btn.on{background:var(--info,#2b7de9);border-color:var(--info,#2b7de9);color:#fff;font-weight:700;}
 #app .sharp-btn:focus{outline:2px solid var(--accent);}
+/* v15.24: BALING の日付を作業日から選ぶ (REQ 0008) */
+#app .bdate{font-size:10px;padding:0 2px;border:1px solid var(--border);border-radius:4px;background:var(--surface2);color:var(--text);font-family:inherit;max-width:100%;}
+#app .bdate.manual{border-color:var(--info,#2b7de9);color:var(--info,#2b7de9);font-weight:700;}
 /* v15.12: 上部タブ (検査レポート / KSO申請) */
 .c02-tabs{max-width:960px;margin:0 auto;padding:12px 16px 0;display:flex;gap:6px;border-bottom:1px solid var(--border);}
 .c02-tab{padding:7px 16px;border:1px solid var(--border);border-bottom:none;border-radius:8px 8px 0 0;background:var(--surface2);color:var(--text2);font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;}
@@ -248,7 +251,9 @@ body{min-height:100vh;font-size:13px;}
 </div><!-- /app -->
 
 <script>
-/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.23 (2026-12-17)
+/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.24 (2026-12-17)
+   v15.24: BALING の日付を 組 (開梱 · 再梱包) · ヤード全景 · 検査員ごとに この件の作業日から選べる (REQ 0008 · 형님 D-37 A) — 1 通のメールに何日分かの写真が入っていても直せる ·
+           初めは今まで通りの日付 (フォルダの日付 · D-28) · 選んだ日付は 写真の選び直し · 組の追加 でも変わらない · 作業日が 1 日だけの件は選ぶ欄を出さない · 選ばなければ Word は v15.23 と同じ
    v15.23: 番号が写る写真 (VAN の右扉 = コンテナ番号 · COTECNA シール) を Word に入れる前に鮮明化 (REQ 0007 · 형님 D-36 B · COTECNA からの依頼) — 明るさ · コントラストの自動調整 (両端 1 % を切って伸ばす) + 弱いアンシャープマスク · 大きさ · 構図はそのまま · JPEG 0.92 ·
            枠ごとに「鮮明化 ON/OFF」(右扉 · シール = ON · ほかの枠 · BALING = OFF · 押すと切り替え) · 日付を入れる写真は 鮮明化 → 日付 の順 · SharePoint の元の写真は変えない (Word の中だけ)
    v15.22: seal 記録を読めなかった時に空の記録で上書きする不具合を修正 (12/14 · 485 件 → 20 件) — 429 · 503 · 504 は待って最大 4 回やり直す · 無い (404) 時だけ空で始める · 読めない/件数が減る時は保存しない
@@ -1240,6 +1245,7 @@ function assignPairDates(B){
   const usedN={},miss=[];
   B.pairs.forEach(x=>{
     const it=x.item||'',k=usedN[it]||0;usedN[it]=k+1;
+    if(x.dateManual&&x.date)return;   /* v15.24: 人が選んだ日付は付け直さない (REQ 0008) */
     const seq=(B.seqByItem||{})[it]||[];
     const fd=photoSetDate(x.open,B.dates)||photoSetDate(x.rebale,B.dates);
     if(!fd){const m=setDateMiss(x.open,B.dates)||setDateMiss(x.rebale,B.dates);if(m)miss.push(m);}
@@ -1263,8 +1269,32 @@ function recheckBaling(job){
     if(i.kind==='b_insp'&&B.insp.length)i.ack=true;
   });
   noteSetDates(job,assignPairDates(B));
-  B.goods.concat(B.insp).forEach(p=>{if(!p.date)p.date=photoSetDate(p,B.dates)||(B.dates||[])[0]||'';});
+  /* v15.24: 毎回 同じ規則で付け直してから 人が選んだ日付を重ねる (選んだ日付が別の枠に移った写真に残らないように · 規則は v15.23 と同じ) */
+  B.goods.concat(B.insp).forEach(p=>{p.date=photoSetDate(p,B.dates)||(B.dates||[])[0]||'';});
+  applyManualDates(B);
   noteSetDates(job,goodsDateMiss(B));
+}
+/* v15.24 (REQ 0008): ヤード全景 · 検査員の 人が選んだ日付 (写真を選び直しても残す) */
+function applyManualDates(B){
+  const m=B.dateManual||{};
+  ['goods','insp'].forEach(t=>{if(m[t]&&B[t]&&B[t][0])B[t][0].date=m[t];});
+}
+/* v15.24 (REQ 0008): 日付を選ぶ欄 — 選べるのは この件の作業日 (B.dates) · 1 日だけなら欄を出さず日付の文字だけ */
+function balDateSel(B,cur,manual,call,label){
+  const ds=(B.dates||[]).slice();
+  if(ds.length<2)return esc(cur||'');
+  if(cur&&!ds.includes(cur))ds.push(cur);
+  return `<select class="bdate${manual?' manual':''}" aria-label="${label} の日付" title="日付 (この件の作業日から選ぶ${manual?' · 選んだ日付':' · 今は自動の日付'})" onchange="${call}" onclick="event.stopPropagation()">${ds.sort().map(d=>`<option value="${esc(d)}"${d===cur?' selected':''}>${esc(d)}</option>`).join('')}</select>${manual?' 手動':''}`;
+}
+function setPairDate(key,i,v){
+  const j=jobReady(key);if(!j)return;const B=j.baling,x=B.pairs[i];
+  if(!x||!(B.dates||[]).includes(v))return;
+  x.date=v;x.dateManual=true;afterEdit(j);
+}
+function setBalDate(key,target,v){
+  const j=jobReady(key);if(!j)return;const B=j.baling;
+  if(!['goods','insp'].includes(target)||!(B.dates||[]).includes(v))return;
+  B.dateManual=B.dateManual||{};B.dateManual[target]=v;applyManualDates(B);afterEdit(j);
 }
 
 async function finishJob(job){
@@ -1320,9 +1350,9 @@ function renderJob(job){
     /* v15.7: どの写真もクリックで選び直せる (v14.1 と同じく人が必ず選べる) */
     const cell=(p,alt,call,tg,ix)=>`<div class="bcell" tabindex="0" role="button" aria-label="${alt} を選ぶ" onclick="${call}" onkeydown="if(event.key==='Enter'){${call}}">${p?`<img src="${imgSrc(p)}" alt="${alt}">${sharpBtn(balSharpOn(B,p),`toggleBalSharp(${K},'${tg}',${ix})`,alt)}`:'<div class="none">選ぶ</div>'}</div>`;
     h+=`<div class="ct-block"><div class="ct-title">BALING <small>写真 ${B.photos.length} 枚 · 検査数 ${esc(needTxt)} · 組 ${done} · 全景 ${B.goods.length} · 検査員 ${B.insp.length} · 写真をクリックすると選び直せます</small></div><div class="pair-grid">`;
-    h+=`<div class="pair ${B.goods.length?'':'need'}"><div class="imgs one">${cell(B.goods[0],'Goods at Yard',`openBalingPicker(${K},'goods',0)`,'goods',0)}</div><div class="cap">Goods at Yard · ${esc((B.goods[0]||{}).date||'')}</div></div>`;
-    h+=`<div class="pair ${B.insp.length?'':'need'}"><div class="imgs one">${cell(B.insp[0],'Inspector with Goods',`openBalingPicker(${K},'insp',0)`,'insp',0)}</div><div class="cap">Inspector · ${esc((B.insp[0]||{}).date||'')}</div></div>`;
-    B.pairs.forEach((x,i)=>{h+=`<div class="pair ${x.open&&x.rebale?'':'need'}"><div class="imgs">${cell(x.open,'Open bale '+(i+1),`openBalingPicker(${K},'open',${i})`,'open',i)}${cell(x.rebale,'Re-bale '+(i+1),`openBalingPicker(${K},'rebale',${i})`,'rebale',i)}</div><div class="cap">#${i+1} ${esc(x.item||'')} · ${esc(x.date||'')} <button class="btn btn-ghost btn-sm" style="padding:0 6px;" onclick="removePair(${K},${i})" aria-label="組 ${i+1} を外す">×</button></div></div>`;});
+    h+=`<div class="pair ${B.goods.length?'':'need'}"><div class="imgs one">${cell(B.goods[0],'Goods at Yard',`openBalingPicker(${K},'goods',0)`,'goods',0)}</div><div class="cap">Goods at Yard · ${B.goods[0]?balDateSel(B,B.goods[0].date,!!(B.dateManual||{}).goods,`setBalDate(${K},'goods',this.value)`,'Goods at Yard'):''}</div></div>`;
+    h+=`<div class="pair ${B.insp.length?'':'need'}"><div class="imgs one">${cell(B.insp[0],'Inspector with Goods',`openBalingPicker(${K},'insp',0)`,'insp',0)}</div><div class="cap">Inspector · ${B.insp[0]?balDateSel(B,B.insp[0].date,!!(B.dateManual||{}).insp,`setBalDate(${K},'insp',this.value)`,'Inspector'):''}</div></div>`;
+    B.pairs.forEach((x,i)=>{h+=`<div class="pair ${x.open&&x.rebale?'':'need'}"><div class="imgs">${cell(x.open,'Open bale '+(i+1),`openBalingPicker(${K},'open',${i})`,'open',i)}${cell(x.rebale,'Re-bale '+(i+1),`openBalingPicker(${K},'rebale',${i})`,'rebale',i)}</div><div class="cap">#${i+1} ${esc(x.item||'')} · ${balDateSel(B,x.date,!!x.dateManual,`setPairDate(${K},${i},this.value)`,'組 '+(i+1))} <button class="btn btn-ghost btn-sm" style="padding:0 6px;" onclick="removePair(${K},${i})" aria-label="組 ${i+1} を外す">×</button></div></div>`;});
     h+=`</div><div class="mt8"><button class="btn btn-ghost btn-sm" onclick="addPair(${K})">＋ 組を足す (開梱 · 再梱包を選ぶ)</button></div></div>`;
   }
   if(job.state!=='run'){
@@ -1505,6 +1535,7 @@ openBalingPicker=safeUi('openBalingPicker',openBalingPicker);pickBalingPhoto=saf
 addPair=safeUi('addPair',addPair);removePair=safeUi('removePair',removePair);forceBaling=safeUi('forceBaling',forceBaling);
 addLocalBalingPhotos=safeUi('addLocalBalingPhotos',addLocalBalingPhotos);chooseDoc=safeUi('chooseDoc',chooseDoc);chooseDocFile=safeUi('chooseDocFile',chooseDocFile);
 ackIssue=safeUi('ackIssue',ackIssue);toggleSharp=safeUi('toggleSharp',toggleSharp);toggleBalSharp=safeUi('toggleBalSharp',toggleBalSharp);setPlace=safeUi('setPlace',setPlace);setSeal=safeUi('setSeal',setSeal);
+setPairDate=safeUi('setPairDate',setPairDate);setBalDate=safeUi('setBalDate',setBalDate);
 
 /* ══════════ レポート作成 (VAN · BALING · D16) ══════════ */
 async function finalB64(p,date,hasDate,sharp){
@@ -1682,7 +1713,7 @@ window.addEventListener('message',function(e){
 LEENAI.init({
   sys:'C-02',
   name:'COTECNAレポートツール',
-  version:'15.23',
+  version:'15.24',
   date:'2026-12-17',
   desc:'COMPASS・COTECNA 検査書類・SharePoint の写真から COTECNA 検査レポート (VAN・BALING) を作成します',
   onReady:startTool,

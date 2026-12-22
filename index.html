@@ -251,7 +251,8 @@ body{min-height:100vh;font-size:13px;}
 </div><!-- /app -->
 
 <script>
-/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.25 (2026-12-23)
+/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.26 (2026-12-22)
+   v15.26: リスト照会の行を IV × Partial × 営業所 に (REQ 0011) — 同じ IV · 同じ Partial に営業所が何か所かあると 1 行にまとまり 営業所 = 最初の CT の営業所 · CT 数 = 合計 になっていた · 期間外の CT も自分の営業所の行へ · 営業所が 1 か所の件は今まで通り (Word も同じ)
    v15.25: KSO申請・シール在庫のタブの iframe を src?v=時刻 で開き、ブラウザのキャッシュで古い版が出ないように毎回最新を読む
    v15.24: BALING の日付を 組 (開梱 · 再梱包) · ヤード全景 · 検査員ごとに この件の作業日から選べる (REQ 0008 · 형님 D-37 A) — 1 通のメールに何日分かの写真が入っていても直せる ·
            初めは今まで通りの日付 (フォルダの日付 · D-28) · 選んだ日付は 写真の選び直し · 組の追加 でも変わらない · 作業日が 1 日だけの件は選ぶ欄を出さない · 選ばなければ Word は v15.23 と同じ
@@ -417,6 +418,11 @@ async function grPutJson(path,data){
 function thumbUrl(it){const t=it&&it.thumbnails&&it.thumbnails[0];return t?(t.medium||t.large||t.small||{}).url||'':'';}
 
 /* ── STEP 1: 自主検査リスト (v14.1 の照会をそのまま · 写真の有無は PHOTO_V2 で確認) ── */
+/* v15.26 (REQ 0011): 一覧の行 = IV × Partial × 営業所 — 同じ IV · 同じ Partial でも 営業所が違えば別の行 (CT 数 · 検査場所はその営業所の分だけ)
+   営業所が入っていない CT は 営業所なしの行 (v15.25 までと同じ 1 行) */
+function listKey(ivNo,partial,plantGuid){return ivNo+'::'+(partial||'')+'::'+(plantGuid||'');}
+/* 同じ IV · 同じ Partial の 別の営業所の行 */
+function siblingRows(row){return (S.inspList||[]).filter(r=>r.groupKey!==row.groupKey&&r.ivNo===row.ivNo&&r.partial===row.partial);}
 async function fetchList(){
   if(LEENAI.auth.status.dataverse!=='ok'){alert('COMPASS にログインしてください');return;}
   const dateFrom=document.getElementById('dateFrom').value,dateTo=document.getElementById('dateTo').value;
@@ -457,7 +463,7 @@ async function fetchList(){
     const groupMap={};
     const addCt=(ct,bkg,bkgGuid)=>{
       const ivNo=bkg.cr49f_invoice_no||bkgGuid,partial=ct.crcf9_partial_no||'';
-      const key=ivNo+'::'+partial;
+      const key=listKey(ivNo,partial,ct._crcf9_parker_plant_id_value);   /* v15.26: 営業所ごとに別の行 (REQ 0011) */
       if(!groupMap[key]){
         const scId=bkg._cr49f_sale_contract_id_value,sc=scMap[scId]||{};
         const rawVo=(siVoMap[scId]||sc.cr49f_sale_contract_no||'').replace(/^VO\s*NO\.?\s*/i,'').trim();
@@ -486,7 +492,7 @@ async function fetchList(){
         const all=await dvGet(`${DV}/crcf9_container_informations?$filter=${encodeURIComponent('crcf9_inspection eq true and _crcf9_booking_id_value eq '+bkgId)}&$select=crcf9_container_informationid,crcf9_container_no,crcf9_partial_no,crcf9_work_date,_crcf9_purchase_contract_id_value,_crcf9_parker_plant_id_value&$top=200`);
         const b=bkgMap[bkgId];if(!b)return;
         for(const ct of (all.value||[])){
-          const key=(b.cr49f_invoice_no||bkgId)+'::'+(ct.crcf9_partial_no||'');
+          const key=listKey(b.cr49f_invoice_no||bkgId,ct.crcf9_partial_no,ct._crcf9_parker_plant_id_value);   /* v15.26: 期間外の CT も自分の営業所の行へ */
           if(groupMap[key]&&addCt(ct,b,bkgId))added++;
         }
       }catch(e){flog('BKG 補完 '+bkgId.slice(0,8)+': '+e.message.slice(0,60),'warn');}
@@ -494,9 +500,9 @@ async function fetchList(){
     if(added)flog(`期間外の CT ${added} 件を補完`,'info');
     const list=Object.values(groupMap);
     list.forEach(r=>r.workDates.sort());
-    list.sort((a,b)=>(a.workDates[0]||'').localeCompare(b.workDates[0]||'')||a.ivNo.localeCompare(b.ivNo)||a.partial.localeCompare(b.partial));
+    list.sort((a,b)=>(a.workDates[0]||'').localeCompare(b.workDates[0]||'')||a.ivNo.localeCompare(b.ivNo)||a.partial.localeCompare(b.partial)||a.plantJa.localeCompare(b.plantJa));
     S.inspList=list;renderTable();
-    flog(`${list.length} 件 (IV × Partial)`,'ok');
+    flog(`${list.length} 件 (IV × Partial × 営業所)`,'ok');
     /* 写真の有無 (PHOTO_V2/{IV} があるか) */
     for(const iv of uniq(list.map(r=>r.ivNo))){
       let st='—',pdfs=[],kdocs=[];
@@ -535,7 +541,7 @@ function renderTable(){
     const d=row.workDates.length>1?`${row.workDates[0]}<br><span class="date-range">〜 ${row.workDates[row.workDates.length-1]}</span>`:(row.workDates[0]||'—');
     const tr=document.createElement('tr');
     const checked=S.selectedKeys.includes(row.groupKey)?' checked':'';
-    tr.innerHTML=`<td><input type="checkbox" class="row-chk" data-key="${esc(row.groupKey)}"${checked} onchange="onChkChange()" aria-label="${esc(row.ivNo+' '+row.partial)}"></td>
+    tr.innerHTML=`<td><input type="checkbox" class="row-chk" data-key="${esc(row.groupKey)}"${checked} onchange="onChkChange()" aria-label="${esc(row.ivNo+' '+row.partial+(row.plantJa?' '+row.plantJa:''))}"></td>
       <td>${d}</td><td style="font-weight:700;">${esc(row.ivNo)}</td><td>${esc(row.voNo||'—')}</td><td>${esc(row.partial||'—')}</td>
       <td><span class="sbadge sbadge-other">${esc(row.packer)}</span> <span class="job-sub">${esc(row.plantJa)}</span></td>
       <td class="job-sub">${esc(row.pol)}</td><td style="text-align:center;font-weight:700;">${row.ctList.length}${row.noCtIds&&row.noCtIds.length?`<br><span class="date-range" title="COMPASS でコンテナ番号が未入力">未入力 ${row.noCtIds.length}</span>`:''}</td>
@@ -1030,7 +1036,11 @@ async function runJob(row){
   else log('  書類: '+doc.file+' (CT '+(doc.rows||[]).length+' 行 · 検査数 '+(doc.total_checked??'?')+')');
   const ord=orderCts(compassCts,doc);
   if(doc&&ord.notInDoc.length)addIssue(job,'red','検査書類に無い CT: '+ord.notInDoc.join(', ')+' (レポートでは最後に並べます)',{kind:'order'});
-  if(doc&&ord.docOnly.length)addIssue(job,'yellow','検査書類にあって COMPASS (この Partial) に無い CT: '+ord.docOnly.join(', '));
+  /* v15.26: 同じ Partial の 別の営業所の行にある CT は 「無い」 とは書かず ログに 別の行にあると書く (REQ 0011) */
+  const sibCts=new Set(siblingRows(row).flatMap(r=>r.ctList.map(c=>c.ctNo)));
+  const docSib=ord.docOnly.filter(c=>sibCts.has(normCt(c))),docNone=ord.docOnly.filter(c=>!sibCts.has(normCt(c)));
+  if(doc&&docNone.length)addIssue(job,'yellow','検査書類にあって COMPASS (この Partial) に無い CT: '+docNone.join(', '));
+  if(doc&&docSib.length)log('  検査書類の CT のうち 同じ Partial の別の営業所の行にある CT: '+docSib.join(', '));
   const docDates=(doc&&doc.dates)||[];
 
   /* 2) VAN (CT ごと) */
@@ -1714,8 +1724,8 @@ window.addEventListener('message',function(e){
 LEENAI.init({
   sys:'C-02',
   name:'COTECNAレポートツール',
-  version:'15.25',
-  date:'2026-12-23',
+  version:'15.26',
+  date:'2026-12-22',
   desc:'COMPASS・COTECNA 検査書類・SharePoint の写真から COTECNA 検査レポート (VAN・BALING) を作成します',
   onReady:startTool,
 });

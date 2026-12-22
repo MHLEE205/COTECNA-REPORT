@@ -251,7 +251,8 @@ body{min-height:100vh;font-size:13px;}
 </div><!-- /app -->
 
 <script>
-/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.24 (2026-12-17)
+/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.25 (2026-12-23)
+   v15.25: KSO申請・シール在庫のタブの iframe を src?v=時刻 で開き、ブラウザのキャッシュで古い版が出ないように毎回最新を読む
    v15.24: BALING の日付を 組 (開梱 · 再梱包) · ヤード全景 · 検査員ごとに この件の作業日から選べる (REQ 0008 · 형님 D-37 A) — 1 通のメールに何日分かの写真が入っていても直せる ·
            初めは今まで通りの日付 (フォルダの日付 · D-28) · 選んだ日付は 写真の選び直し · 組の追加 でも変わらない · 作業日が 1 日だけの件は選ぶ欄を出さない · 選ばなければ Word は v15.23 と同じ
    v15.23: 番号が写る写真 (VAN の右扉 = コンテナ番号 · COTECNA シール) を Word に入れる前に鮮明化 (REQ 0007 · 형님 D-36 B · COTECNA からの依頼) — 明るさ · コントラストの自動調整 (両端 1 % を切って伸ばす) + 弱いアンシャープマスク · 大きさ · 構図はそのまま · JPEG 0.92 ·
@@ -1698,7 +1699,7 @@ function showTab(name){
   for(const [k,[pane,frame,src,tab]] of Object.entries(panes)){
     const on=name===k,fr=document.getElementById(frame);
     document.getElementById(pane).style.display=on?'':'none';
-    if(on&&!fr.getAttribute('src'))fr.src=src;
+    if(on&&!fr.getAttribute('src'))fr.src=src+'?v='+Date.now(); /* v15.25: ブラウザのキャッシュで古い版が出ないように毎回最新を読む */
     document.getElementById(tab).classList.toggle('on',on);
     document.getElementById(tab).setAttribute('aria-selected',String(on));
   }
@@ -1713,8 +1714,8 @@ window.addEventListener('message',function(e){
 LEENAI.init({
   sys:'C-02',
   name:'COTECNAレポートツール',
-  version:'15.24',
-  date:'2026-12-17',
+  version:'15.25',
+  date:'2026-12-23',
   desc:'COMPASS・COTECNA 検査書類・SharePoint の写真から COTECNA 検査レポート (VAN・BALING) を作成します',
   onReady:startTool,
 });

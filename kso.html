@@ -50,6 +50,7 @@
   body.k-embed .ln-header { display: none !important; }   /* C-02 のタブの中では C-02 の見出しだけにする */
   #k-log { max-height: 180px; overflow: auto; font-size: 12px; font-family: Consolas, monospace; }
   #k-log .ok { font-weight: 400; }
+  .k-ver { text-align: right; font-size: 11px; color: var(--text3); padding: 2px 16px 8px; }
 </style>
 </head>
 <body>
@@ -305,6 +306,16 @@ const KsoDocs = (() => {
     }
     return Object.fromEntries(Object.entries(best).map(([k, v]) => [k, v.crcf9_productname.trim()]));
   }
+  /* 販売明細 → VO 用の品名 (S/I 明細の「商品名ForVO」)。入っている案件だけ (無ければ kso_esl_item を使う) */
+  function voNames(x) {
+    const best = {};
+    for (const rows of Object.values(x.si_details)) for (const r of rows) {
+      const sd = r._crcf9_sale_detail_id_value;
+      if (!sd || !String(r.crcf9_productnameforvo || '').trim()) continue;
+      if (!best[sd] || (r.modifiedon || '') > (best[sd].modifiedon || '')) best[sd] = r;
+    }
+    return Object.fromEntries(Object.entries(best).map(([k, v]) => [k, v.crcf9_productnameforvo.trim()]));
+  }
 
   /* 1 Partial 分の値と、止める理由 (probs) */
   function buildValues(M, d, x, part, staffMail, today = new Date()) {
@@ -336,6 +347,7 @@ const KsoDocs = (() => {
       if (!(c.nw > 0)) estUsed++;
       rows.push({ sd, type: c.type || '' });
     }
+    const voName = voNames(x);
     const eslMap = {};
     for (const r of M.esl_item) eslMap[norm(r.buyer) + '|' + norm(r.item_code)] = String(r.esl_description || '').trim();
     for (const it of Object.values(items)) {
@@ -345,8 +357,10 @@ const KsoDocs = (() => {
       it.weight = Math.round(it.weights.reduce((s, w) => s + w, 0) * 1000) / 1000;
       it.amount = r2(it.weight * Number(it.price || 0));
       const code = x.sd_item[it.sd] || '';
-      it.esl_name = eslMap[norm(x.buyer_code) + '|' + norm(code)] || '';
-      if (!it.esl_name) probs.push(`kso_esl_item に 買主 ${x.buyer_code || '?'} × 品目 ${code || '?'} の ESL 品名がありません (マスター入力必要)`);
+      // ESL の品名 = VO に書かれた品名。COMPASS S/I 明細の「商品名ForVO」があればそれ、無ければ kso_esl_item (買主 × 品目)
+      it.esl_name = voName[it.sd] || eslMap[norm(x.buyer_code) + '|' + norm(code)] || '';
+      it.esl_src = voName[it.sd] ? 'COMPASS 商品名ForVO' : 'kso_esl_item';
+      if (!it.esl_name) probs.push(`ESL の品名がありません — COMPASS S/I 明細の「商品名ForVO」に VO の品名を入れるか、kso_esl_item に 買主 ${x.buyer_code || '?'} × 品目 ${code || '?'} を登録`);
     }
     if (!x.buyer_name) probs.push('COMPASS 買主の正式名 (cr49f_buyer_name) がありません');
     const n = rows.length, list = Object.values(items);
@@ -620,7 +634,7 @@ async function readCompass(iv) {
       x.buyer_code = by.cr49f_buyer || ''; x.buyer_name = by.cr49f_buyer_name || '';
     }
     x.si = await dv(`cr49f_s_is?$filter=_cr49f_sale_contract_id_value eq ${scid}&$select=cr49f_s_iid,crcf9_sino,crcf9_vo_no,crcf9_po_vo,crcf9_notify_party,crcf9_address,crcf9_tel,crcf9_fax,cr49f_payment_terms,crcf9_payment_deadline,cr49f_lc_no,crcf9_shipping_mark,crcf9_place_of_delivery_1,crcf9_place_of_delivery_2,crcf9_place_of_delivery_3&$orderby=crcf9_sino asc`);
-    for (const s of x.si) x.si_details[s.cr49f_s_iid] = await dv(`crcf9_s_i_details?$filter=_crcf9_s_i_id_value eq ${s.cr49f_s_iid}&$select=crcf9_productname,_crcf9_sale_detail_id_value,modifiedon`);
+    for (const s of x.si) x.si_details[s.cr49f_s_iid] = await dv(`crcf9_s_i_details?$filter=_crcf9_s_i_id_value eq ${s.cr49f_s_iid}&$select=crcf9_productname,crcf9_productnameforvo,_crcf9_sale_detail_id_value,modifiedon`);
     const codes = {};
     for (const sd of await dv(`cr49f_sale_details?$filter=_cr49f_sale_contract_id_value eq ${scid}&$select=cr49f_sale_detailid,cr49f_price,_cr49f_item_id_value`)) {
       x.sale_details[sd.cr49f_sale_detailid] = sd;
@@ -1214,6 +1228,9 @@ async function makeDocs(idx) {
 function embedMode() {
   if (window.top === window.self) return;
   document.body.classList.add('k-embed');
+  // C-02 のタブの中では見出し (版番号) が隠れるので、右下に版番号を出す (古いキャッシュかどうか確かめられるように)
+  const I = typeof KSO_INIT !== 'undefined' ? KSO_INIT : null;
+  if (I) document.body.insertAdjacentHTML('beforeend', `<div class="k-ver">${I.name} v${I.version} (${I.date})</div>`);
   const send = () => parent.postMessage({ type: 'leenai-kso-height', height: document.documentElement.scrollHeight }, location.origin);
   new ResizeObserver(send).observe(document.body);
   send();
@@ -1241,8 +1258,8 @@ function parentLeenai() {
 const KSO_INIT = {
   sys: 'C-02',
   name: 'KSO申請',
-  version: '0.3.0',
-  date: '2026-12-22',
+  version: '0.3.2',
+  date: '2026-12-23',
   desc: '申請が必要な IV を COMPASS から自動で並べ、書類 (IV・PL・ESL) の作成と KSO 申請 (各自のパソコンの申請アプリ) を行います',
   onReady: startTool,
 };

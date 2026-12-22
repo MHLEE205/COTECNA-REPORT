@@ -67,6 +67,7 @@
   .z-h3 { font-size: 13px; margin: 0 0 6px; }
   #z-log { max-height: 180px; overflow: auto; font-size: 12px; font-family: Consolas, monospace; }
   #z-log .ok { font-weight: 400; }
+  .k-ver { text-align: right; font-size: 11px; color: var(--text3); padding: 2px 16px 8px; }
 </style>
 </head>
 <body>
@@ -1022,6 +1023,9 @@ async function loadAll() {
 function embedMode() {
   if (window.top === window.self) return;
   document.body.classList.add('k-embed');
+  // C-02 のタブの中では見出し (版番号) が隠れるので、右下に版番号を出す (古いキャッシュかどうか確かめられるように)
+  const I = typeof SEAL_INIT !== 'undefined' ? SEAL_INIT : null;
+  if (I) document.body.insertAdjacentHTML('beforeend', `<div class="k-ver">${I.name} v${I.version} (${I.date})</div>`);
   const send = () => parent.postMessage({ type: 'leenai-seal-height', height: document.documentElement.scrollHeight }, location.origin);
   new ResizeObserver(send).observe(document.body); send();
 }
@@ -1041,8 +1045,8 @@ function parentLeenai() {
 const SEAL_INIT = {
   sys: 'C-02',
   name: 'シール在庫',
-  version: '0.5.0',
-  date: '2026-12-15',
+  version: '0.5.1',
+  date: '2026-12-23',
   desc: 'COTECNA シールの場所ごとの在庫と COMPASS の自主検査の予定を比べ、足りない場所を知らせます',
   onReady: startTool,
 };

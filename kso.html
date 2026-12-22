@@ -707,11 +707,25 @@ async function spPut(path, bytes, type) {
   const r = await gfetch(GRAPH + LX.SP.DRIVE_ID + '/root:/' + spEnc(path) + ':/content', { method: 'PUT', headers: { 'Content-Type': type }, body: bytes });
   if (!r.ok) throw new Error(`保存 ${path.split('/').pop()}: ${r.status}`);
 }
+/* SharePoint のコピーは「受け付けた」(202) だけ返して裏で進む。終わるまで待ち、フォルダに出来たことを確かめる (黙って失敗しないように)。
+   うまくいかなければ 1 回やり直す */
 async function spCopy(src, destFolder, name) {
-  const r = await gfetch(GRAPH + LX.SP.DRIVE_ID + '/root:/' + spEnc(src) + ':/copy', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ parentReference: { driveId: LX.SP.DRIVE_ID, path: '/drive/root:/' + destFolder }, name }) });
-  if (!r.ok && r.status !== 202) throw new Error(`写真見本のコピー ${name}: ${r.status}`);
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const r = await gfetch(GRAPH + LX.SP.DRIVE_ID + '/root:/' + spEnc(src) + ':/copy', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ parentReference: { driveId: LX.SP.DRIVE_ID, path: '/drive/root:/' + destFolder }, name, '@microsoft.graph.conflictBehavior': 'replace' }) });
+    if (!r.ok && r.status !== 202) throw new Error(`写真見本のコピー ${name}: ${r.status} ${(await r.text()).slice(0, 120)}`);
+    const loc = r.headers.get('Location');
+    let st = '';
+    for (let i = 0; loc && i < 40; i++) {                       // 最大 60 秒
+      await new Promise(ok => setTimeout(ok, 1500));
+      try { st = (await (await fetch(loc)).json()).status || ''; } catch (e) { st = ''; }
+      if (st === 'completed' || st === 'failed') break;
+    }
+    const have = ((await spChildren(destFolder)) || []).some(f => f.name === name);
+    if (have) return;
+    if (attempt === 2) throw new Error(`写真見本のコピー ${name}: フォルダに出来ていません (状態 ${st || '不明'})`);
+  }
 }
 async function spBlob(path) {
   const r = await gfetch(GRAPH + LX.SP.DRIVE_ID + '/root:/' + spEnc(path) + ':/content');
@@ -1212,8 +1226,11 @@ async function makeDocs(idx) {
       if (!r.st.ZIP) {                                // 写真 ZIP が無ければ品目ごとの写真見本をコピー
         r.st.sample.names.forEach((n, k) => { if (!n) log(`⚠ ${r.p.plant}: 品目 ${r.p.items[k]} の写真見本が kso_item にありません`, 'err'); });
         for (const n of r.st.sample.names.filter(Boolean)) {
-          await spCopy(`${S.M.settings.photo_sample_sp_path}/${n}`, r.f.path, n);
-          log(`📷 ${r.p.plant}: 写真見本 ${n} をコピー`);
+          LX.loading.update(`${r.p.plant}: 写真見本 ${n}`);
+          try {
+            await spCopy(`${S.M.settings.photo_sample_sp_path}/${n}`, r.f.path, n);
+            log(`📷 ${r.p.plant}: 写真見本 ${n} をコピー (フォルダで確認済み)`);
+          } catch (e) { log(`⚠ ${r.p.plant}: ${e.message} — もう一度「書類作成」を押すか、バラ フォルダから手でコピーしてください`, 'err'); }
         }
       }
     }
@@ -1258,7 +1275,7 @@ function parentLeenai() {
 const KSO_INIT = {
   sys: 'C-02',
   name: 'KSO申請',
-  version: '0.3.2',
+  version: '0.3.3',
   date: '2026-12-23',
   desc: '申請が必要な IV を COMPASS から自動で並べ、書類 (IV・PL・ESL) の作成と KSO 申請 (各自のパソコンの申請アプリ) を行います',
   onReady: startTool,

@@ -138,6 +138,11 @@ body{min-height:100vh;font-size:13px;}
 #app .sharp-btn{position:absolute;top:3px;right:3px;z-index:2;font-size:9px;line-height:1.3;padding:1px 5px;border-radius:4px;border:1px solid var(--border);background:rgba(0,0,0,.55);color:#ddd;cursor:pointer;font-family:inherit;}
 #app .sharp-btn.on{background:var(--info,#2b7de9);border-color:var(--info,#2b7de9);color:#fff;font-weight:700;}
 #app .sharp-btn:focus{outline:2px solid var(--accent);}
+/* v15.27: 日付 自動 / 入れる / 入れない (写真の左上 · REQ 0010) */
+#app .date-btn{position:absolute;top:3px;left:3px;z-index:2;font-size:9px;line-height:1.3;padding:1px 5px;border-radius:4px;border:1px solid var(--border);background:rgba(0,0,0,.55);color:#ddd;cursor:pointer;font-family:inherit;}
+#app .date-btn.in{background:var(--ok,#2e9e5b);border-color:var(--ok,#2e9e5b);color:#fff;font-weight:700;}
+#app .date-btn.out{background:var(--warn,#c98a00);border-color:var(--warn,#c98a00);color:#fff;font-weight:700;}
+#app .date-btn:focus{outline:2px solid var(--accent);}
 /* v15.24: BALING の日付を作業日から選ぶ (REQ 0008) */
 #app .bdate{font-size:10px;padding:0 2px;border:1px solid var(--border);border-radius:4px;background:var(--surface2);color:var(--text);font-family:inherit;max-width:100%;}
 #app .bdate.manual{border-color:var(--info,#2b7de9);color:var(--info,#2b7de9);font-weight:700;}
@@ -251,7 +256,8 @@ body{min-height:100vh;font-size:13px;}
 </div><!-- /app -->
 
 <script>
-/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.26 (2026-12-22)
+/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.27 (2026-12-23)
+   v15.27: 写真の日付の有無を 3 つ (ある · 無い · 分からない) で持つ (REQ 0010) — 「分からない」を「日付あり」と見て日付が入らなかった · 使う写真で分からないものは作成前に AI に聞き直し · それでも分からなければ日付を入れる (黄) · 写真ごとに「日付 自動 / 入れる / 入れない」 · 入れる日付が分からない写真は赤 ·
    v15.26: リスト照会の行を IV × Partial × 営業所 に (REQ 0011) — 同じ IV · 同じ Partial に営業所が何か所かあると 1 行にまとまり 営業所 = 最初の CT の営業所 · CT 数 = 合計 になっていた · 期間外の CT も自分の営業所の行へ · 営業所が 1 か所の件は今まで通り (Word も同じ)
    v15.25: KSO申請・シール在庫のタブの iframe を src?v=時刻 で開き、ブラウザのキャッシュで古い版が出ないように毎回最新を読む
    v15.24: BALING の日付を 組 (開梱 · 再梱包) · ヤード全景 · 検査員ごとに この件の作業日から選べる (REQ 0008 · 형님 D-37 A) — 1 通のメールに何日分かの写真が入っていても直せる ·
@@ -837,7 +843,8 @@ async function classifyVan(ctInfo,vo,partial){
   const idx=n=>(n==null||isNaN(+n)||+n<1||+n>ph.length)?null:ph[+n-1];
   const slots={};const usedP=new Set();
   SLOT_ORDER.forEach(s=>{const p=idx(r.slots&&r.slots[s]);if(p&&!usedP.has(p)){slots[s]=p;usedP.add(p);}else slots[s]=null;});
-  const hasDate={};SLOT_ORDER.forEach(s=>{hasDate[s]=!(r.has_date&&r.has_date[s]===false);});
+  /* v15.27 (REQ 0010): true = 日付の文字がある とはっきり答えた · false = 無い · null = 分からない (答えが無い · true/false 以外) — 分からないを「ある」にしない */
+  const hasDate={};SLOT_ORDER.forEach(s=>{hasDate[s]=triDate(r.has_date&&r.has_date[s]);if(slots[s])slots[s].hasDate=hasDate[s];});
   const baling=(r.baling||[]).map(b=>({p:idx(b.photo),type:b.type})).filter(b=>b.p&&!usedP.has(b.p)&&['goods_yard','inspector','open_bale','rebale'].includes(b.type));
   return {slots,hasDate,sealRead:normSeal(r.seal_read),ctRead:normCt(r.ct_read),boardRead:r.board_read||'',baling,note:r.note||''};
 }
@@ -917,7 +924,7 @@ async function classifyBaling(photos,items){
     if(!ok)continue;   /* ずれたままの答えは使わない */
     arr.forEach(a=>{const p=part.find(x=>x._bid===a.id);if(!p)return;
       p.type=['goods_yard','inspector','open_bale','rebale','other'].includes(a.type)?a.type:'other';
-      p.item=normItem(a.item)||p.item||'';p.hasDate=a.has_date!==false;p.sharp=+a.sharp||3;p.board=a.board||'';});
+      p.item=normItem(a.item)||p.item||'';p.hasDate=triDate(a.has_date);p.sharp=+a.sharp||3;p.board=a.board||'';});
   }
   return {bad};
 }
@@ -1123,7 +1130,7 @@ async function prepareBaling(job,row,cotItems,kinds,docDates){
   }
   for(const s of unsure){
     const list=(await grListItem(s.id)||[]).filter(x=>x.file&&IMG_RE.test(x.name));
-    list.forEach(x=>B.photos.push({id:x.id,name:x.name,thumb:thumbUrl(x),setName:s.name,item:'',setItem:'',zip:'',type:'other',unsure:true,hasDate:true}));
+    list.forEach(x=>B.photos.push({id:x.id,name:x.name,thumb:thumbUrl(x),setName:s.name,item:'',setItem:'',zip:'',type:'other',unsure:true,hasDate:null}));
   }
   for(const s of mine){
     const m=meta(s.name);
@@ -1141,7 +1148,7 @@ async function prepareBaling(job,row,cotItems,kinds,docDates){
   if(!items.length&&kinds){items=uniq((kinds.baling||[]).flatMap(s=>String(s.item||'').split('/').map(normItem)));}
   try{if(fromSets.length){const r=await classifyBaling(fromSets,items);if(r.bad.length)addIssue(job,'yellow',`BALING: AI の答えが写真と合わない組がありました (${r.bad.length} 枚 · 聞き直し後も) — その写真は「その他」扱い`);}}
   catch(e){if(e.code==='KEY')throw e;addIssue(job,'red','BALING の AI 分類に失敗 ('+e.message+')',{kind:'baling'});}
-  B.photos.filter(p=>p.hasDate==null).forEach(p=>{p.hasDate=true;});
+  B.photos.forEach(p=>{p.hasDate=triDate(p.hasDate);});   /* v15.27 (REQ 0010): AI の答えが無い · ずれた組 = 分からない (null) のまま (v15.26 までは「日付あり」にして日付が入らなかった) */
   enforceZip(B);
 
   /* v15.4: 品目 (grade) は確かな情報を優先 — CT フォルダの写真 = その CT の CHECK LIST の品目 · 1 品目だけのセット = その品目 · ほかは AI */
@@ -1350,7 +1357,7 @@ function renderJob(job){
       const p=c.slots[s];
       const bad=job.issues.some(i=>i.ct===c.ctNo&&i.slot===s&&i.level==='red'&&!i.ack);
       h+=`<div class="slot ${p?(bad?'red':'ok'):'red'}" tabindex="0" role="button" aria-label="${esc(c.ctNo)} ${SLOT_JA[s]} を選び直す" onclick="openPicker(${jsArg(r.groupKey)},${ci},'${s}')" onkeydown="if(event.key==='Enter')openPicker(${jsArg(r.groupKey)},${ci},'${s}')">
-        ${p?`<img src="${imgSrc(p)}" alt="${esc(SLOT_JA[s])}">${sharpBtn(sharpOn(c,s),`toggleSharp(${jsArg(r.groupKey)},${ci},'${s}')`,esc(c.ctNo)+' '+SLOT_JA[s])}`:'<div class="none">なし</div>'}<div class="cap">${SLOT_JA[s]}${p?' · '+esc(p.name):''}</div></div>`;
+        ${p?`<img src="${imgSrc(p)}" alt="${esc(SLOT_JA[s])}">${sharpBtn(sharpOn(c,s),`toggleSharp(${jsArg(r.groupKey)},${ci},'${s}')`,esc(c.ctNo)+' '+SLOT_JA[s])}${dateBtn((c.dateMode||{})[s],c.hasDate[s],`toggleDate(${jsArg(r.groupKey)},${ci},'${s}')`,esc(c.ctNo)+' '+SLOT_JA[s])}`:'<div class="none">なし</div>'}<div class="cap">${SLOT_JA[s]}${p?' · '+esc(p.name):''}</div></div>`;
     });
     h+='</div></div>';
   });
@@ -1359,7 +1366,7 @@ function renderJob(job){
     const needTxt=Object.keys(B.need||{}).map(k=>(k||'品目不明')+' '+B.need[k]).join(' · ')||'不明';
     const K=jsArg(r.groupKey),done=B.pairs.filter(x=>x.open&&x.rebale).length;
     /* v15.7: どの写真もクリックで選び直せる (v14.1 と同じく人が必ず選べる) */
-    const cell=(p,alt,call,tg,ix)=>`<div class="bcell" tabindex="0" role="button" aria-label="${alt} を選ぶ" onclick="${call}" onkeydown="if(event.key==='Enter'){${call}}">${p?`<img src="${imgSrc(p)}" alt="${alt}">${sharpBtn(balSharpOn(B,p),`toggleBalSharp(${K},'${tg}',${ix})`,alt)}`:'<div class="none">選ぶ</div>'}</div>`;
+    const cell=(p,alt,call,tg,ix)=>`<div class="bcell" tabindex="0" role="button" aria-label="${alt} を選ぶ" onclick="${call}" onkeydown="if(event.key==='Enter'){${call}}">${p?`<img src="${imgSrc(p)}" alt="${alt}">${sharpBtn(balSharpOn(B,p),`toggleBalSharp(${K},'${tg}',${ix})`,alt)}${dateBtn((B.dateMode||{})[photoKey(p)],p.hasDate,`toggleBalDate(${K},'${tg}',${ix})`,alt)}`:'<div class="none">選ぶ</div>'}</div>`;
     h+=`<div class="ct-block"><div class="ct-title">BALING <small>写真 ${B.photos.length} 枚 · 検査数 ${esc(needTxt)} · 組 ${done} · 全景 ${B.goods.length} · 検査員 ${B.insp.length} · 写真をクリックすると選び直せます</small></div><div class="pair-grid">`;
     h+=`<div class="pair ${B.goods.length?'':'need'}"><div class="imgs one">${cell(B.goods[0],'Goods at Yard',`openBalingPicker(${K},'goods',0)`,'goods',0)}</div><div class="cap">Goods at Yard · ${B.goods[0]?balDateSel(B,B.goods[0].date,!!(B.dateManual||{}).goods,`setBalDate(${K},'goods',this.value)`,'Goods at Yard'):''}</div></div>`;
     h+=`<div class="pair ${B.insp.length?'':'need'}"><div class="imgs one">${cell(B.insp[0],'Inspector with Goods',`openBalingPicker(${K},'insp',0)`,'insp',0)}</div><div class="cap">Inspector · ${B.insp[0]?balDateSel(B,B.insp[0].date,!!(B.dateManual||{}).insp,`setBalDate(${K},'insp',this.value)`,'Inspector'):''}</div></div>`;
@@ -1433,7 +1440,8 @@ function pickPhoto(i){
   if(!PK){uiNotice('写真の選択画面が閉じています。もう一度選んでください。');return;}
   const j=jobOf(PK.key),c=j.cts[PK.ci],p=c.photos[i];
   SLOT_ORDER.forEach(s=>{if(c.slots[s]===p)c.slots[s]=null;});
-  c.slots[PK.slot]=p;c.hasDate[PK.slot]=true;
+  /* v15.27 (REQ 0010): 選んだ写真の日付の有無 = AI が分かっていればその答え · 分からなければ null (作成前に聞き直す) · 日付のボタンは 自動 に戻す */
+  c.slots[PK.slot]=p;c.hasDate[PK.slot]=triDate(p.hasDate);if(c.dateMode)delete c.dateMode[PK.slot];
   j.issues.filter(x=>x.ct===c.ctNo&&x.slot===PK.slot&&x.level==='red').forEach(x=>x.ack=true);
   SLOT_ORDER.forEach(s=>{if(!c.slots[s]&&!j.issues.some(x=>x.ct===c.ctNo&&x.slot===s&&!x.ack))addIssue(j,'red',`${c.ctNo}: ${SLOT_JA[s]} の写真がありません`,{ct:c.ctNo,slot:s,kind:'slot'});});
   closePicker();afterEdit(j);
@@ -1469,7 +1477,7 @@ function openBalingPicker(key,target,idx){
 function pickBalingPhoto(i){
   if(!PKB){uiNotice('写真の選択画面が閉じています。もう一度選んでください。');return;}
   const j=jobOf(PKB.key),B=j.baling,p=PKB.list[i];
-  if(p.hasDate==null)p.hasDate=true;
+  p.hasDate=triDate(p.hasDate);if(B.dateMode)delete B.dateMode[photoKey(p)];   /* v15.27 (REQ 0010): 分からない = null のまま · 日付のボタンは 自動 に戻す */
   if(PKB.target==='goods'){B.goods=[p];p.type='goods_yard';}
   else if(PKB.target==='insp'){B.insp=[p];p.type='inspector';}
   else{const x=B.pairs[PKB.idx];if(x){x[PKB.target]=p;p.type=PKB.target==='open'?'open_bale':'rebale';}}
@@ -1547,8 +1555,74 @@ addPair=safeUi('addPair',addPair);removePair=safeUi('removePair',removePair);for
 addLocalBalingPhotos=safeUi('addLocalBalingPhotos',addLocalBalingPhotos);chooseDoc=safeUi('chooseDoc',chooseDoc);chooseDocFile=safeUi('chooseDocFile',chooseDocFile);
 ackIssue=safeUi('ackIssue',ackIssue);toggleSharp=safeUi('toggleSharp',toggleSharp);toggleBalSharp=safeUi('toggleBalSharp',toggleBalSharp);setPlace=safeUi('setPlace',setPlace);setSeal=safeUi('setSeal',setSeal);
 setPairDate=safeUi('setPairDate',setPairDate);setBalDate=safeUi('setBalDate',setBalDate);
+toggleDate=safeUi('toggleDate',toggleDate);toggleBalDate=safeUi('toggleBalDate',toggleBalDate);
 
 /* ══════════ レポート作成 (VAN · BALING · D16) ══════════ */
+/* ── v15.27 (REQ 0010): 写真の日付の有無 ──
+   hasDate: true = 写真に日付の文字がある (AI がはっきり答えた → 入れない) · false = 無い (入れる) · null = 分からない。
+   v15.26 までは 分からない を true にしていたため 日付が入らなかった (AI の答えがずれた組 · 検査番号の無いセット · 人が選んだ写真 · 答えの無い枠)。
+   作る前に 使う写真の null だけ AI に聞き直す · それでも分からなければ 入れる (黄)。人のボタン (入れる / 入れない) が AI より先。 */
+function triDate(v){return v===true?true:v===false?false:null;}
+function stampOf(mode,hd){return mode==='in'?true:mode==='out'?false:hd!==true;}
+const DATE_NEXT={'':'in',in:'out',out:''};
+function dateBtn(mode,hd,call,label){
+  mode=mode||'';
+  const t=mode==='in'?'入れる':mode==='out'?'入れない':'自動';
+  const auto=hd===true?'AI: 写真に日付あり → 入れない':hd===false?'AI: 写真に日付なし → 入れる':'AI: 分からない → 作成前に確認 (分からなければ入れる)';
+  const tip=(mode?'手動で '+t+' (Word の中だけ)':'自動 · '+auto)+' · 押すと '+({'':'自動','in':'入れる','out':'入れない'}[DATE_NEXT[mode]]);
+  return `<button type="button" class="date-btn${mode?' '+mode:''}" aria-label="${label} の日付 (${t})" title="${tip}" onclick="event.stopPropagation();${call}" onkeydown="event.stopPropagation()">日付 ${t}</button>`;
+}
+function toggleDate(key,ci,s){const j=jobReady(key);if(!j)return;const c=j.cts[ci];if(!c||!c.slots[s])return;c.dateMode=c.dateMode||{};const n=DATE_NEXT[c.dateMode[s]||''];if(n)c.dateMode[s]=n;else delete c.dateMode[s];afterEdit(j);}
+function toggleBalDate(key,target,idx){
+  const j=jobReady(key);if(!j)return;const B=j.baling;
+  const p=target==='goods'?B.goods[idx]:target==='insp'?B.insp[idx]:(B.pairs[idx]||{})[target];
+  if(!p)return;B.dateMode=B.dateMode||{};const k=photoKey(p),n=DATE_NEXT[B.dateMode[k]||''];if(n)B.dateMode[k]=n;else delete B.dateMode[k];afterEdit(j);
+}
+/* レポートに入れる写真ごと: 写真 · 日付 · 日付の有無 · ボタン */
+function dateUses(job,balPairs){
+  const out=[],B=job.baling,bm=B.dateMode||{};
+  job.cts.forEach(c=>SLOT_ORDER.forEach(s=>{const p=c.slots[s];if(!p)return;const m=(c.dateMode||{})[s]||'';
+    out.push({p,date:c.date,mode:m,hd:triDate(c.hasDate[s]),stamp:stampOf(m,c.hasDate[s]),label:`${c.ctNo} ${SLOT_JA[s]} (${p.name})`});}));
+  const bal=(p,date,label)=>{if(!p)return;const m=bm[photoKey(p)]||'';out.push({p,date,mode:m,hd:triDate(p.hasDate),stamp:stampOf(m,p.hasDate),label:`BALING ${label} (${p.name})`});};
+  if(balPairs){
+    balPairs.forEach(x=>{const n=B.pairs.indexOf(x);const no=n<0?'':' #'+(n+1);bal(x.open,x.date,'組'+no+' 開梱');bal(x.rebale,x.date,'組'+no+' 再梱包');});
+    B.goods.forEach(p=>bal(p,p.date,'ヤード全景'));B.insp.forEach(p=>bal(p,p.date,'検査員'));
+  }
+  return out;
+}
+/* 分からない写真だけ 日付の文字があるかを聞く (分類はしない · 何枚かまとめて) */
+async function askHasDate(photos){
+  for(const p of photos){if(!p.ai){await loadPhoto(p);if(!p.ai&&p.b64)p.ai=await shrinkB64(p.b64);}}
+  const ph=photos.filter(p=>p.ai);
+  for(let i=0;i<ph.length;i+=BALING_GROUP_MAX){
+    const part=ph.slice(i,i+BALING_GROUP_MAX);   /* 分類の組分け (業者区分) はしない · 何枚かまとめて 1 回 */
+    const text=`上の各写真に、撮影日付の文字 (カメラが写真に焼き込んだ日付 · 例 2026/01/01 や '26 01 01) が写っているかだけを答えてください。写っていれば true · 写っていなければ false · 分からなければ null。
+各写真の ID とファイル名を写して返す。JSON 配列だけを返す: [{"id":"F01","file":"RIMG6385.JPG","has_date":false}]`;
+    const arr=parseJson(await callAI(balingContent(part,text),Math.min(4000,200+part.length*50)));
+    (Array.isArray(arr)?arr:[]).forEach(a=>{const p=part.find(x=>x._bid===a.id);if(!p)return;const x=looseName(a.file),y=looseName(p.name);
+      if(a.file&&x!==y&&!x.endsWith(y)&&!y.endsWith(x))return;const v=triDate(a.has_date);if(v!==null)p.hasDate=v;});
+  }
+}
+/* 作る前: 分からない写真を聞き直す → それでも分からない = 入れる (黄) → 入れる日付が無い写真 = 赤 (止める) */
+async function settleDates(job,balPairs){
+  let uses=dateUses(job,balPairs);
+  const ask=[...new Set(uses.filter(u=>!u.mode&&u.hd===null&&!u.p.dateAsked).map(u=>u.p))];
+  if(ask.length){
+    log(`  日付の有無を AI に確認: ${ask.length} 枚`);
+    try{await askHasDate(ask);}catch(e){log('  日付の有無の確認に失敗: '+e.message,'warn');}
+    ask.forEach(p=>{p.dateAsked=true;});
+    job.cts.forEach(c=>SLOT_ORDER.forEach(s=>{const p=c.slots[s];if(p&&triDate(c.hasDate[s])===null&&triDate(p.hasDate)!==null)c.hasDate[s]=p.hasDate;}));
+    uses=dateUses(job,balPairs);
+  }
+  const unk=uses.filter(u=>!u.mode&&u.hd===null);
+  if(unk.length){const t='日付の有無を確認できなかったため日付を入れました: '+unk.map(u=>u.label).join(' · ');if(!job.issues.some(i=>i.text===t))addIssue(job,'yellow',t,{kind:'date_unknown'});}
+  const miss=uses.filter(u=>u.stamp&&!u.date);
+  if(miss.length){
+    const t='日付が分からないため写真に入れられません — 日付を選んでください: '+miss.map(u=>u.label).join(' · ');
+    if(!job.issues.some(i=>i.text===t)){addIssue(job,'red',t,{kind:'nodate'});job.state='ng';renderJob(job);return false;}
+  }
+  return true;
+}
 async function finalB64(p,date,hasDate,sharp){
   await loadPhoto(p);
   /* v15.23: 鮮明化 → 日付 の順 (日付の文字は鮮明化しない) · 鮮明化しない写真は v15.22 と同じ */
@@ -1574,6 +1648,13 @@ async function buildReports(job){
   if(!job||blocking(job).length)return;
   try{
     const r=job.row;
+    /* v15.27 (REQ 0010): 使う写真を先に決めて 日付の有無を確かめる (分からない → 聞き直す → 入れる · 日付が無い → 赤) */
+    const B=job.baling;
+    const balFull=!Object.keys(B.short||{}).length&&B.pairs.some(x=>x.open&&x.rebale)&&B.goods.length&&B.insp.length;
+    const balPairs=balFull?byPairDate(B.pairs.filter(x=>x.open&&x.rebale)):(job.forceBaling?byPairDate(draftPairs(B)):null);
+    if(!await settleDates(job,balPairs))return;
+    const vh=(c,s)=>!stampOf((c.dateMode||{})[s],c.hasDate[s]);
+    const bh=p=>!stampOf((B.dateMode||{})[photoKey(p)],p.hasDate);
     S.voNo=r.voNo&&r.partial?`${r.voNo}-${r.partial}`:(r.voNo||'');
     S.reportDate=formatReportDate(r.workDates);
     S.inspLocation=job.place||'';
@@ -1582,7 +1663,7 @@ async function buildReports(job){
     for(const c of job.cts){
       no++;S.containers.push({no,container:c.ctNo,seal:c.seal,date:c.date});
       const cl={};
-      for(const s of SLOT_ORDER){const p=c.slots[s];if(p)cl[s]=await finalB64(p,c.date,c.hasDate[s],sharpOn(c,s));}
+      for(const s of SLOT_ORDER){const p=c.slots[s];if(p)cl[s]=await finalB64(p,c.date,vh(c,s),sharpOn(c,s));}
       S.classifiedVan[no]=cl;
     }
     const out=[];
@@ -1594,23 +1675,22 @@ async function buildReports(job){
     else vch.forEach((ns,i)=>out.push({buf:buildVanDocx(ns),name:`${name}_VAN ${i+1}.docx`,label:`VAN ${i+1} (${ns.length}台)`}));
     job.vanSplit=vch.length>1?{total:vanNos.length,files:vch.length}:null;
     if(job.vanSplit)log(`  VAN: ${job.vanSplit.total}台 → ${job.vanSplit.files}ファイルに分けました`,'info');
-    const B=job.baling;
-    if(!Object.keys(B.short||{}).length&&B.pairs.some(x=>x.open&&x.rebale)&&B.goods.length&&B.insp.length){
+    if(balFull){
       const pairs=[];
-      for(const x of byPairDate(B.pairs.filter(x=>x.open&&x.rebale)))pairs.push({open:await finalB64(x.open,x.date,x.open.hasDate,balSharpOn(B,x.open)),rebale:await finalB64(x.rebale,x.date,x.rebale.hasDate,balSharpOn(B,x.rebale))});
+      for(const x of balPairs)pairs.push({open:await finalB64(x.open,x.date,bh(x.open),balSharpOn(B,x.open)),rebale:await finalB64(x.rebale,x.date,bh(x.rebale),balSharpOn(B,x.rebale))});
       const g=[],ins=[];
-      for(const p of B.goods)g.push(await finalB64(p,p.date,p.hasDate,balSharpOn(B,p)));
-      for(const p of B.insp)ins.push(await finalB64(p,p.date,p.hasDate,balSharpOn(B,p)));
+      for(const p of B.goods)g.push(await finalB64(p,p.date,bh(p),balSharpOn(B,p)));
+      for(const p of B.insp)ins.push(await finalB64(p,p.date,bh(p),balSharpOn(B,p)));
       S.classifiedBaling={goods_yards:g,inspectors:ins,pairs,rebales:[],open_bales:[]};
       out.push({buf:buildBalingDocx(),name:name+'_BALING.docx',label:'BALING'});
     }else if(job.forceBaling){
       /* v15.9: 写真が足りなくても 未完成 のまま作る (空欄は担当者が Word で直す) — 형님 2026-12-01
          「없으면 없는 대로 일단 만들어져서 담당자가 수정을 하던 할 텐데 … 원천 봉쇄는 문제」 */
       const pairs=[];
-      for(const x of byPairDate(draftPairs(B)))pairs.push({open:x.open?await finalB64(x.open,x.date,x.open.hasDate,balSharpOn(B,x.open)):null,rebale:x.rebale?await finalB64(x.rebale,x.date,x.rebale.hasDate,balSharpOn(B,x.rebale)):null});
+      for(const x of balPairs)pairs.push({open:x.open?await finalB64(x.open,x.date,bh(x.open),balSharpOn(B,x.open)):null,rebale:x.rebale?await finalB64(x.rebale,x.date,bh(x.rebale),balSharpOn(B,x.rebale)):null});
       const g=[],ins=[];
-      for(const p of B.goods)g.push(await finalB64(p,p.date,p.hasDate,balSharpOn(B,p)));
-      for(const p of B.insp)ins.push(await finalB64(p,p.date,p.hasDate,balSharpOn(B,p)));
+      for(const p of B.goods)g.push(await finalB64(p,p.date,bh(p),balSharpOn(B,p)));
+      for(const p of B.insp)ins.push(await finalB64(p,p.date,bh(p),balSharpOn(B,p)));
       S.classifiedBaling={goods_yards:g,inspectors:ins,pairs,rebales:[],open_bales:[]};
       out.push({buf:buildBalingDocx(),name:name+'_BALING_未完成.docx',label:'BALING (未完成)'});
     }
@@ -1724,8 +1804,8 @@ window.addEventListener('message',function(e){
 LEENAI.init({
   sys:'C-02',
   name:'COTECNAレポートツール',
-  version:'15.26',
-  date:'2026-12-22',
+  version:'15.27',
+  date:'2026-12-23',
   desc:'COMPASS・COTECNA 検査書類・SharePoint の写真から COTECNA 検査レポート (VAN・BALING) を作成します',
   onReady:startTool,
 });

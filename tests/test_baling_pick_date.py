@@ -41,7 +41,7 @@ FAKE = r"""
 (sc)=>{
   const mk=(w,h,c)=>{const cv=document.createElement('canvas');cv.width=w;cv.height=h;const x=cv.getContext('2d');x.fillStyle=c;x.fillRect(0,0,w,h);return cv.toDataURL('image/png');};
   let n=0;
-  const ph=(name,setName,type,zip)=>{n++;const u=mk(240,160,'hsl('+(n*37%360)+',60%,50%)');return {id:'t'+n,name,setName,type,item:'OCC',zip,thumb:u,b64:u.split(',')[1],hasDate:false};};
+  const ph=(name,setName,type,zip)=>{n++;const u=mk(240,180,'hsl('+(n*37%360)+',60%,50%)');return {id:'t'+n,name,setName,type,item:'OCC',zip,thumb:u,b64:u.split(',')[1],hasDate:false};};
   const S1=sc.set;
   const photos=[ph('OPEN_A.JPG',S1,'open_bale','bara'),ph('OPEN_B.JPG',S1,'open_bale','bara'),ph('OPEN_C.JPG',S1,'open_bale','bara'),
                 ph('REB_A.JPG',S1,'rebale','press'),ph('REB_B.JPG',S1,'rebale','press'),ph('REB_C.JPG',S1,'rebale','press'),

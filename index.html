@@ -256,7 +256,8 @@ body{min-height:100vh;font-size:13px;}
 </div><!-- /app -->
 
 <script>
-/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.27 (2026-12-23)
+/* ✦ Powered by LEENAI Automation System — C-02 COTECNA レポート v15.28 (2026-12-24)
+   v15.28: Word の写真を元の縦横比のまま枠 (横 IMG_CX × 縦 IMG_CY) の中に収める (REQ 0013) — 全部の写真を 4:3 の枠に引き伸ばしていたため 縦長の写真が横に 1.78 倍に伸びて番号が読みにくかった · 縦長 = 高さを枠に · 横長 = 幅を枠に · セルの中で中央 · 切る · 伸ばす · 余白を描き足す なし · 4:3 の写真は v15.27 と同じ · 大きさを読めない写真は今まで通り枠いっぱい + 黄色 · EXIF で回転を指定した写真は画面と同じ向きにしてから入れる
    v15.27: 写真の日付の有無を 3 つ (ある · 無い · 分からない) で持つ (REQ 0010) — 「分からない」を「日付あり」と見て日付が入らなかった · 使う写真で分からないものは作成前に AI に聞き直し · それでも分からなければ日付を入れる (黄) · 写真ごとに「日付 自動 / 入れる / 入れない」 · 入れる日付が分からない写真は赤 ·
    v15.26: リスト照会の行を IV × Partial × 営業所 に (REQ 0011) — 同じ IV · 同じ Partial に営業所が何か所かあると 1 行にまとまり 営業所 = 最初の CT の営業所 · CT 数 = 合計 になっていた · 期間外の CT も自分の営業所の行へ · 営業所が 1 か所の件は今まで通り (Word も同じ)
    v15.25: KSO申請・シール在庫のタブの iframe を src?v=時刻 で開き、ブラウザのキャッシュで古い版が出ないように毎回最新を読む
@@ -320,6 +321,8 @@ const SLOT_JA={empty:'空',half:'半積',full:'満載',right_door:'右扉',inspe
 /* v15.1: 写真の幅をセルの中 (5316 − 余白 216 = 5100 dxa) に収める。v15.0 まではセルより 0.18cm 広く、
    右端 (日付) が切れる · Word では列が広がって 1 ページに 6 枚収まらない原因 (형님 指摘 2026-11-21) */
 const IMG_CX=3200400,IMG_CY=2400300;
+/* v15.28 (REQ 0013): IMG_CX × IMG_CY は「枠」 — 写真はこの中に元の縦横比のまま収める (imgFit) · 枠より縦横比の差が 0.5 % 未満の写真は枠ちょうど (v15.27 と同じ) */
+const IMG_FIT_TOL=0.005;
 const GRAPH_BASE='https://graph.microsoft.com/v1.0/';
 const IMG_RE=/\.(jpe?g|png)$/i;
 
@@ -574,6 +577,68 @@ function saveApiKey(){
 /* ══════════ 写真 (読込・縮小・日付) ══════════ */
 function blobToB64(blob){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=()=>rej(new Error('読込失敗'));r.readAsDataURL(blob);});}
 function b64Img(b64){return new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>rej(new Error('画像を開けません'));i.src='data:image/jpeg;base64,'+b64;});}
+/* v15.28 (REQ 0013): 写真の大きさ (横 · 縦) と EXIF の向きを b64 の頭から読む (JPEG の SOF · APP1 Exif / PNG の IHDR · 外部ライブラリなし · 同期)
+   読めない → null (呼ぶ側で枠いっぱい + 黄色) · o = EXIF Orientation (無い = 1) · w · h = 画面に見える向き (5 ~ 8 は横と縦を入れ替え) */
+function b64Bytes(b64,maxChars){let s=String(b64||'');if(maxChars&&s.length>maxChars)s=s.slice(0,maxChars-(maxChars%4));try{const bin=atob(s);const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return u;}catch(e){return null;}}
+function exifOrient(u,s,e){
+  /* s = TIFF の頭 · e = APP1 の終わり */
+  if(s+8>e)return 1;
+  const le=u[s]===0x49&&u[s+1]===0x49;if(!le&&!(u[s]===0x4D&&u[s+1]===0x4D))return 1;
+  const r16=i=>le?(u[i]|(u[i+1]<<8)):((u[i]<<8)|u[i+1]);
+  const r32=i=>le?((u[i]|(u[i+1]<<8)|(u[i+2]<<16))+u[i+3]*0x1000000):(u[i]*0x1000000+((u[i+1]<<16)|(u[i+2]<<8)|u[i+3]));
+  const ifd=s+r32(s+4);if(ifd+2>e)return 1;
+  const n=r16(ifd);
+  for(let k=0;k<n;k++){const q=ifd+2+k*12;if(q+12>e)break;if(r16(q)===0x0112){const v=r16(q+8);return v>=1&&v<=8?v:1;}}
+  return 1;
+}
+function imgInfoBytes(u){
+  if(!u||u.length<24)return null;
+  if(u[0]===0x89&&u[1]===0x50&&u[2]===0x4E&&u[3]===0x47){
+    const w=((u[16]<<24)>>>0)+(u[17]<<16)+(u[18]<<8)+u[19],h=((u[20]<<24)>>>0)+(u[21]<<16)+(u[22]<<8)+u[23];
+    return w>0&&h>0?{w,h,o:1}:null;
+  }
+  if(u[0]!==0xFF||u[1]!==0xD8)return null;
+  let i=2,o=1;
+  while(i+3<u.length){
+    if(u[i]!==0xFF){i++;continue;}
+    const m=u[i+1];
+    if(m===0xFF){i++;continue;}
+    if(m===0xD8||m===0x01||(m>=0xD0&&m<=0xD7)){i+=2;continue;}
+    if(m===0xD9||m===0xDA)return null;
+    const len=(u[i+2]<<8)|u[i+3];
+    if(len<2)return null;
+    if(m===0xE1&&i+10<u.length&&u[i+4]===0x45&&u[i+5]===0x78&&u[i+6]===0x69&&u[i+7]===0x66&&u[i+8]===0&&u[i+9]===0)o=exifOrient(u,i+10,Math.min(u.length,i+2+len));
+    if(m>=0xC0&&m<=0xCF&&m!==0xC4&&m!==0xC8&&m!==0xCC){
+      if(i+9>=u.length)return null;
+      const h=(u[i+5]<<8)|u[i+6],w=(u[i+7]<<8)|u[i+8];
+      if(!(w>0&&h>0))return null;
+      return o>=5?{w:h,h:w,o}:{w,h,o};
+    }
+    i+=2+len;
+  }
+  return null;
+}
+function imgInfo(b64){
+  /* 先に頭 256 KB 分だけ (EXIF の縮小画像が大きい写真は SOF が後ろ → 全部を読む) */
+  return imgInfoBytes(b64Bytes(b64,349528))||imgInfoBytes(b64Bytes(b64));
+}
+/* 枠 (IMG_CX × IMG_CY) の中に縦横比のまま収める大きさ (EMU) · 読めない = null */
+function imgFit(info){
+  if(!info||!(info.w>0&&info.h>0))return null;
+  const r=info.w/info.h,F=IMG_CX/IMG_CY;
+  if(Math.abs(r/F-1)<IMG_FIT_TOL)return {cx:IMG_CX,cy:IMG_CY};
+  return r>F?{cx:IMG_CX,cy:Math.round(IMG_CX/r)}:{cx:Math.round(IMG_CY*r),cy:IMG_CY};
+}
+/* EXIF で回転を指定した写真 (2 ~ 8) = 画面 (ブラウザ) と同じ向きに描き直す — Word が EXIF の向きを使うかどうかに頼らない · 向き 1 / 無し はそのまま */
+async function uprightB64(b64){
+  const info=imgInfo(b64);
+  if(!info||info.o===1)return b64;
+  const img=await b64Img(b64);
+  const w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;
+  const c=document.createElement('canvas');c.width=w;c.height=h;
+  c.getContext('2d').drawImage(img,0,0);
+  return c.toDataURL('image/jpeg',0.92).split(',')[1];
+}
 /* AI 用に縮小 (長辺 AI_MAX_SIDE) */
 async function shrinkB64(b64){
   const img=await b64Img(b64);
@@ -1627,7 +1692,10 @@ async function finalB64(p,date,hasDate,sharp){
   await loadPhoto(p);
   /* v15.23: 鮮明化 → 日付 の順 (日付の文字は鮮明化しない) · 鮮明化しない写真は v15.22 と同じ */
   let src=p.b64;
-  if(sharp){if(!p.enh)p.enh=await enhancePhoto(p.b64);src=p.enh;}
+  /* v15.28: EXIF で回転を指定した写真は画面と同じ向きにしてから (向き 1 / 無し = 何もしない · v15.27 と同じ) */
+  if(p.up===undefined)p.up=await uprightB64(p.b64);
+  src=p.up;
+  if(sharp){if(!p.enh)p.enh=await enhancePhoto(src);src=p.enh;}
   if(hasDate!==false||!date)return src;
   const k=sharp?'stampedEnh':'stamped';
   p[k]=p[k]||{};
@@ -1667,6 +1735,7 @@ async function buildReports(job){
       S.classifiedVan[no]=cl;
     }
     const out=[];
+    DOCX_SIZE_MISS=[];
     const name=(S.voNo||(r.ivNo+'_'+r.partial)).replace(/[^A-Za-z0-9._-]/g,'_');
     /* v15.20: 15 台以下 = 1 つ · 16 台以上 = 前から 10 台ずつ · 残り 1 ~ 15 台を最後に (REQ 0006 · D-34 A) */
     const vanNos=S.containers.map(c=>c.no).filter(n=>S.classifiedVan[n]);
@@ -1694,6 +1763,8 @@ async function buildReports(job){
       S.classifiedBaling={goods_yards:g,inspectors:ins,pairs,rebales:[],open_bales:[]};
       out.push({buf:buildBalingDocx(),name:name+'_BALING_未完成.docx',label:'BALING (未完成)'});
     }
+    /* v15.28 (REQ 0013): 大きさを読めない写真 = 枠いっぱい (縦横比が変わることがある) · 黙って通さない */
+    if(DOCX_SIZE_MISS.length){const t='写真の大きさを読めないため枠いっぱいに入れました (縦横比が変わることがあります · Word で確認してください): '+uniq(DOCX_SIZE_MISS).join(' · ');if(!job.issues.some(i=>i.text===t))addIssue(job,'yellow',t,{kind:'imgsize'});}
     (job.built||[]).forEach(d=>{try{URL.revokeObjectURL(d.url);}catch(e){}});
     job.built=out.map(d=>({name:d.name,label:d.label,size:d.buf.length,url:URL.createObjectURL(new Blob([d.buf],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}))}));
     log(`  ✅ ${r.ivNo}/${r.partial}: ${out.map(d=>d.name).join(' · ')}`,'ok');
@@ -1804,8 +1875,8 @@ window.addEventListener('message',function(e){
 LEENAI.init({
   sys:'C-02',
   name:'COTECNAレポートツール',
-  version:'15.27',
-  date:'2026-12-23',
+  version:'15.28',
+  date:'2026-12-24',
   desc:'COMPASS・COTECNA 検査書類・SharePoint の写真から COTECNA 検査レポート (VAN・BALING) を作成します',
   onReady:startTool,
 });
@@ -1813,17 +1884,20 @@ LEENAI.init({
    これが無いと Word が自分の既定 (後 8pt · 1.08 行) を使い、VAN が 1 ページ 4 枚になる (형님 指摘 · LibreOffice で再現確認) ── */
 function kanjiToNum(s){const m={'一':1,'二':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9,'十':10,'１':1,'２':2,'３':3,'４':4,'５':5,'６':6,'７':7,'８':8,'９':9};if(/^\d+$/.test(s))return parseInt(s);let r=0;for(const c of s){if(m[c])r+=m[c];}return r||1;}
 function xmlEsc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
-function imgXml(rid,pid){return `<w:drawing><wp:inline><wp:extent cx="${IMG_CX}" cy="${IMG_CY}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${pid}" name="img${pid}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="0" name="img${pid}"/><pic:cNvPicPr><a:picLocks noChangeAspect="1"/></pic:cNvPicPr></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${IMG_CX}" cy="${IMG_CY}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>`;}
-function cellXml(text,b64,rid,pid){const img=b64&&rid?`<w:p><w:r><w:rPr/>${imgXml(rid,pid)}</w:r></w:p>`:`<w:p/>`;const cap=`<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="26"/><w:b/></w:rPr><w:t>${xmlEsc(text)}</w:t></w:r></w:p>`;return `<w:tc><w:tcPr><w:tcW w:w="5316" w:type="dxa"/></w:tcPr>${img}${cap}</w:tc>`;}
+/* v15.28 (REQ 0013): cx · cy = imgFit の大きさ (無い = 枠 · v15.27 と同じ) */
+function imgXml(rid,pid,cx,cy){cx=cx||IMG_CX;cy=cy||IMG_CY;return `<w:drawing><wp:inline><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${pid}" name="img${pid}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="0" name="img${pid}"/><pic:cNvPicPr><a:picLocks noChangeAspect="1"/></pic:cNvPicPr></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>`;}
+/* v15.28: 写真ごとに縦横比のまま枠に収める · 枠と同じ大きさ = v15.27 と同じ XML · 違う = 段落を中央に (セルの中で中央) · 大きさを読めない = 枠いっぱい + DOCX_SIZE_MISS に記録 (buildReports が黄色) */
+let DOCX_SIZE_MISS=[],DOCX_CTX='';
+function cellXml(text,b64,rid,pid){let img=`<w:p/>`;if(b64&&rid){const f=imgFit(imgInfo(b64));if(!f)DOCX_SIZE_MISS.push((DOCX_CTX?DOCX_CTX+' ':'')+text);const same=!f||(f.cx===IMG_CX&&f.cy===IMG_CY);img=same?`<w:p><w:r><w:rPr/>${imgXml(rid,pid)}</w:r></w:p>`:`<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr/>${imgXml(rid,pid,f.cx,f.cy)}</w:r></w:p>`;}const cap=`<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="26"/><w:b/></w:rPr><w:t>${xmlEsc(text)}</w:t></w:r></w:p>`;return `<w:tc><w:tcPr><w:tcW w:w="5316" w:type="dxa"/></w:tcPr>${img}${cap}</w:tc>`;}
 const SECT_PR=`<w:sectPr><w:headerReference w:type="default" r:id="rId3"/><w:footerReference w:type="default" r:id="rId4"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="567" w:right="720" w:bottom="340" w:left="720" w:header="360" w:footer="280"/></w:sectPr>`;
 const TBL_BRD=`<w:tblBorders><w:top w:val="single" w:sz="4" w:color="000000"/><w:left w:val="single" w:sz="4" w:color="000000"/><w:bottom w:val="single" w:sz="4" w:color="000000"/><w:right w:val="single" w:sz="4" w:color="000000"/><w:insideH w:val="single" w:sz="4" w:color="000000"/><w:insideV w:val="single" w:sz="4" w:color="000000"/></w:tblBorders>`;
-function buildVanDocx(list){const ir={};let rc=10,pc=100,xml='';const nos=list||S.containers.map(c=>c.no).filter(n=>S.classifiedVan[n]);for(let i=0;i<nos.length;i++){const no=nos[i],cont=S.containers.find(c=>c.no===no),cl=S.classifiedVan[no]||{},last=i===nos.length-1;const hdr=`<w:tr><w:tc><w:tcPr><w:tcW w:w="5316" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="26"/><w:b/></w:rPr><w:t>CONTAINER NO: ${xmlEsc(cont?.container||'')}</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="5316" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="26"/><w:b/></w:rPr><w:t>CONTAINER SEAL NO: ${xmlEsc(cont?.seal||'')}</w:t></w:r></w:p></w:tc></w:tr>`;let rows=hdr;for(const[s1,s2]of[['empty','half'],['full','right_door'],['inspector','cotecna_seal']]){const b1=cl[s1],b2=cl[s2],r1=b1?`rId${rc++}`:null,r2=b2?`rId${rc++}`:null;if(b1&&r1)ir[r1]={name:`van_${no}_${s1}.jpg`,b64:b1};if(b2&&r2)ir[r2]={name:`van_${no}_${s2}.jpg`,b64:b2};rows+=`<w:tr>${cellXml(SLOT_CAPTIONS[s1],b1,r1,pc++)}${cellXml(SLOT_CAPTIONS[s2],b2,r2,pc++)}</w:tr>`;}xml+=`<w:tbl><w:tblPr><w:tblW w:w="10632" w:type="dxa"/>${TBL_BRD}</w:tblPr>${rows}</w:tbl>`;if(!last)xml+=`<w:p><w:pPr><w:pageBreakBefore/></w:pPr></w:p>`;}return buildDocxZip(xml,ir,'van');}
+function buildVanDocx(list){const ir={};let rc=10,pc=100,xml='';const nos=list||S.containers.map(c=>c.no).filter(n=>S.classifiedVan[n]);for(let i=0;i<nos.length;i++){const no=nos[i],cont=S.containers.find(c=>c.no===no),cl=S.classifiedVan[no]||{},last=i===nos.length-1;DOCX_CTX='VAN '+(cont?.container||no);const hdr=`<w:tr><w:tc><w:tcPr><w:tcW w:w="5316" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="26"/><w:b/></w:rPr><w:t>CONTAINER NO: ${xmlEsc(cont?.container||'')}</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="5316" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="26"/><w:b/></w:rPr><w:t>CONTAINER SEAL NO: ${xmlEsc(cont?.seal||'')}</w:t></w:r></w:p></w:tc></w:tr>`;let rows=hdr;for(const[s1,s2]of[['empty','half'],['full','right_door'],['inspector','cotecna_seal']]){const b1=cl[s1],b2=cl[s2],r1=b1?`rId${rc++}`:null,r2=b2?`rId${rc++}`:null;if(b1&&r1)ir[r1]={name:`van_${no}_${s1}.jpg`,b64:b1};if(b2&&r2)ir[r2]={name:`van_${no}_${s2}.jpg`,b64:b2};rows+=`<w:tr>${cellXml(SLOT_CAPTIONS[s1],b1,r1,pc++)}${cellXml(SLOT_CAPTIONS[s2],b2,r2,pc++)}</w:tr>`;}xml+=`<w:tbl><w:tblPr><w:tblW w:w="10632" w:type="dxa"/>${TBL_BRD}</w:tblPr>${rows}</w:tbl>`;if(!last)xml+=`<w:p><w:pPr><w:pageBreakBefore/></w:pPr></w:p>`;}return buildDocxZip(xml,ir,'van');}
 /* v15.20: VAN の CT 番号の分け方 (REQ 0006 · D-34 A) — 残りが 15 台を超える間 前から 10 台を 1 組にし、残り (1 ~ 15 台) を最後の組に
    (15 → 15 / 16 → 10 · 6 / 25 → 10 · 15 / 26 → 10 · 10 · 6 / 31 → 10 · 10 · 11) · 15 台以下 = 今まで通り 1 組 */
 const VAN_ONE_FILE_MAX=15,VAN_SPLIT_SIZE=10;
 function vanChunks(nos){if(nos.length<=VAN_ONE_FILE_MAX)return [nos];const r=[];let i=0;while(nos.length-i>VAN_ONE_FILE_MAX){r.push(nos.slice(i,i+VAN_SPLIT_SIZE));i+=VAN_SPLIT_SIZE;}r.push(nos.slice(i));return r;}
 function buildBalingDocx(){
-  const ir={};let rc=10,pc=200,xml='';
+  const ir={};let rc=10,pc=200,xml='';DOCX_CTX='BALING';
   const ar=(c1,b1,c2,b2)=>{
     const r1=b1?`rId${rc++}`:null,r2=b2?`rId${rc++}`:null;
     if(b1&&r1)ir[r1]={name:`bl_${rc}_l.jpg`,b64:b1};

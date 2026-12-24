@@ -52,8 +52,8 @@ MAKE = r"""
 (n)=>{
   const out=[];
   for(let i=0;i<n;i++){
-    const cv=document.createElement('canvas');cv.width=480;cv.height=320;const x=cv.getContext('2d');
-    x.fillStyle='hsl('+(i*41%360)+',40%,45%)';x.fillRect(0,0,480,320);
+    const cv=document.createElement('canvas');cv.width=480;cv.height=360;const x=cv.getContext('2d');
+    x.fillStyle='hsl('+(i*41%360)+',40%,45%)';x.fillRect(0,0,480,360);
     x.fillStyle='#ddd';x.font='bold 40px Arial';x.fillText('TEST '+i,30,160);
     out.push(cv.toDataURL('image/jpeg',0.9).split(',')[1]);
   }
@@ -206,7 +206,7 @@ def main(index_path):
         og = open_page(br, tmp, errs_old)
         check('v15.27 の関数がある (triDate · settleDates · askHasDate · toggleDate · toggleBalDate)',
               pg.evaluate("()=>['triDate','settleDates','askHasDate','toggleDate','toggleBalDate','dateBtn'].every(f=>typeof window[f]==='function')"))
-        check('版 = 15.27', pg.evaluate("()=>document.documentElement.outerHTML.includes(\"version:'15.27'\")"))
+        check('版 = 15.27 以上 (v15.28 から: 次の版でも通る)', pg.evaluate("()=>{const m=document.documentElement.outerHTML.match(/version:'15\\.(\\d+)'/);return !!m&&+m[1]>=27;}"))
         jp = pg.evaluate(MAKE, 8)
 
         def both(fn):

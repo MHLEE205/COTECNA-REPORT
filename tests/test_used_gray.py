@@ -36,7 +36,7 @@ KEY = 'EXAMPLE-IV-900::1'
 # BALING 写真 6 (b1 = ヤード全景 · b2 = 検査員 · b3/b4 = 組 1 · b5/b6 = 使っていない)
 FAKE = r"""
 ()=>{
-  const mk=(c)=>{const cv=document.createElement('canvas');cv.width=120;cv.height=80;const x=cv.getContext('2d');x.fillStyle=c;x.fillRect(0,0,120,80);return cv.toDataURL('image/png');};
+  const mk=(c)=>{const cv=document.createElement('canvas');cv.width=120;cv.height=90;const x=cv.getContext('2d');x.fillStyle=c;x.fillRect(0,0,120,90);return cv.toDataURL('image/png');};
   let n=0;
   const ph=(id,name,extra)=>{n++;const u=mk('hsl('+(n*47%360)+',60%,50%)');return Object.assign({id,name,thumb:u,b64:u.split(',')[1],hasDate:true},extra||{});};
   const cp=[ph('c1','CT_1.JPG'),ph('c2','CT_2.JPG'),ph('c3','CT_3.JPG'),ph('c4','CT_4.JPG')];

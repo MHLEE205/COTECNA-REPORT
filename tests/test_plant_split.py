@@ -143,7 +143,7 @@ async ()=>{
 # 営業所 1 か所の件で Word を作る (test_van_split と同じ作り方)
 WORD = r"""
 async ()=>{
-  const mk=(c)=>{const cv=document.createElement('canvas');cv.width=60;cv.height=40;const x=cv.getContext('2d');x.fillStyle=c;x.fillRect(0,0,60,40);return cv.toDataURL('image/png');};
+  const mk=(c)=>{const cv=document.createElement('canvas');cv.width=60;cv.height=45;const x=cv.getContext('2d');x.fillStyle=c;x.fillRect(0,0,60,45);return cv.toDataURL('image/png');};
   let k=0;
   const ph=(id,name,extra)=>{k++;const u=mk('hsl('+(k*37%360)+',60%,50%)');return Object.assign({id,name,thumb:u,b64:u.split(',')[1],hasDate:true},extra||{});};
   const row=S.inspList[0];

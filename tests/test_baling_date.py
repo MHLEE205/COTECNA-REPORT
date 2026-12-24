@@ -39,7 +39,7 @@ async (sc)=>{
   const mk=(w,h,c)=>{const cv=document.createElement('canvas');cv.width=w;cv.height=h;const x=cv.getContext('2d');x.fillStyle=c;x.fillRect(0,0,w,h);return cv.toDataURL('image/png').split(',')[1];};
   let n=0;
   const ph=(name,setName,type,extra)=>{n++;return Object.assign({id:'t'+n,name,setName,type,item:sc.item||'',zip:'',
-    b64:mk(240,160,'hsl('+(n*37%360)+',60%,50%)'),hasDate:sc.hasDate===false?false:true},extra||{});};
+    b64:mk(240,180,'hsl('+(n*37%360)+',60%,50%)'),hasDate:sc.hasDate===false?false:true},extra||{});};
   const photos=sc.photos.map(a=>ph(a[0],a[1],a[2]));
   const row={groupKey:'EXAMPLE-IV-'+sc.id+'::1',ivNo:'EXAMPLE-IV-'+sc.id,partial:'1',voNo:'X.00.00',packer:'example.test',plantJa:'テスト',
              ctList:sc.cts.map(c=>({ctNo:c.ct,date:c.date})),workDates:sc.workDates.slice()};

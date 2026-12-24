@@ -37,13 +37,13 @@ OLD_REV = '8051a68'   # v15.22
 KEY = 'EXAMPLE-IV-900::1'
 SLOTS = ['empty', 'half', 'full', 'right_door', 'inspector', 'cotecna_seal']
 
-# 架空の写真: 灰色の地に 薄い文字 (架空の番号) を書いて ぼかした JPEG (480 x 320)
+# 架空の写真: 灰色の地に 薄い文字 (架空の番号) を書いて ぼかした JPEG (480 x 360 · v15.28 から 4:3 = 枠と同じ比)
 MAKE = r"""
 (n)=>{
   const out=[];
   for(let i=0;i<n;i++){
-    const cv=document.createElement('canvas');cv.width=480;cv.height=320;const x=cv.getContext('2d');
-    x.fillStyle='rgb('+(110+i%5*4)+','+(112+i%3*5)+',118)';x.fillRect(0,0,480,320);
+    const cv=document.createElement('canvas');cv.width=480;cv.height=360;const x=cv.getContext('2d');
+    x.fillStyle='rgb('+(110+i%5*4)+','+(112+i%3*5)+',118)';x.fillRect(0,0,480,360);
     x.filter='blur(2.5px)';x.fillStyle='rgb(150,150,150)';x.font='bold 54px Arial';
     x.fillText('TEST'+String(1000000+i*7).slice(0,7),20,140);x.font='bold 40px Arial';x.fillText('JP-000'+String(1000+i),40,240);
     out.push(cv.toDataURL('image/jpeg',0.9).split(',')[1]);
@@ -169,7 +169,7 @@ def main(index_path):
         m1 = pg.evaluate(MEASURE, enh)
         check('① 縁の強さ (ラプラシアンの分散) が上がる (1.5 倍以上)', m1['lap'] > m0['lap'] * 1.5, (round(m0['lap'], 2), round(m1['lap'], 2)))
         check('① 明るさの幅 (2 % ~ 98 %) が広がる', m1['range'] > m0['range'] * 1.5, (round(m0['range'], 1), round(m1['range'], 1)))
-        check('② 大きさが同じ (480 x 320)', (m1['w'], m1['h']) == (m0['w'], m0['h']) == (480, 320), (m0['w'], m0['h'], m1['w'], m1['h']))
+        check('② 大きさが同じ (480 x 360)', (m1['w'], m1['h']) == (m0['w'], m0['h']) == (480, 360), (m0['w'], m0['h'], m1['w'], m1['h']))
         check('② 鮮明化の結果も JPEG', base64.b64decode(enh)[:2] == b'\xff\xd8')
         flat = pg.evaluate("()=>{const d=new Uint8ClampedArray(4*16).fill(128);enhancePixels(d,4,4);return Array.from(d.slice(0,8));}")
         check('② 全部同じ明るさの写真は変えない (割り算の 0 なし)', flat == [128, 128, 128, 128, 128, 128, 128, 128], flat)
